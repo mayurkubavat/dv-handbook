@@ -101,6 +101,9 @@ A cross is "the Cartesian product of the N sets of coverage point bins" and noth
 ```{.systemverilog include="examples/ch08-functional-coverage/cross/tb_cross.sv"}
 ```
 
+```{.systemverilog include="examples/ch08-functional-coverage/cross/tb_cross_binsof.sv"}
+```
+
 ```{.text include="examples/ch08-functional-coverage/cross/run_cross.sh"}
 ```
 
@@ -131,7 +134,7 @@ The percentage itself is computed by a rule the standard writes out. A covergrou
 ```{.text include="examples/ch08-functional-coverage/percentage/run.out"}
 ```
 
-Two coverpoints, four bins and two, with one of the four and both of the two hit. The group reports three of six. The standard's rule gives the average of one quarter and one, which is five eighths. Both numbers are in the output, each labelled with the rule that produced it; the testbench computed both from the hits it tracked itself, and it stops with an error if the tool's figure ever stops matching the bins ratio, so that a release which changes the rule fails this example loudly rather than letting the prose go stale.
+Two coverpoints, four bins and two, with one of the four and both of the two hit. The group reports three of six. The standard's rule gives the average of one quarter and one, which is five eighths. Both numbers are in the output, each labeled with the rule that produced it; the testbench computed both from the hits it tracked itself, and it stops with an error if the tool's figure ever stops matching the bins ratio, so that a release which changes the rule fails this example loudly rather than letting the prose go stale.
 
 ::: {.callout-warning title="Pitfall"}
 On the release this book runs, a covergroup's percentage is bins hit over bins defined, not the standard's weighted average of its items. Any group whose items have unequal bin counts reports a number the standard would not, with no warning. Read the percentage of a single item, or compute the group's by hand from the bins, until a release changes the rule; @sec-ch08-tools cites where the tool's own roadmap tracks it.
@@ -141,7 +144,7 @@ On the release this book runs, a covergroup's percentage is bins hit over bins d
 
 A coverpoint counts what was sampled. Nothing in the record says the design's response was compared with anything. The UVM user guide keeps the two activities in separate components on the same analysis port, coverage collectors beside scoreboards, and puts class-based coverage in the monitor [@accellera2015uvmug]; its reusable collector is `uvm_subscriber`, a component with one analysis export and a `write` method the subclass fills [@uvm-core-subscriber]. OpenTitan samples functional coverage "in 'reactive' components of the testbench, such as monitors and/or the scoreboards" [@opentitan-dv-methodology]. The rule has a reason beyond tidiness. A driver samples what it applied; a monitor samples what it observed after the design responded; and the two differ exactly when the design did something other than what the stimulus asked, which is the case the coverage was written to find. Sprott, Marriott and Graham put it as planning advice: "When planning functional coverage, the corresponding checks must also be planned", and covering register values alone "can often lead to a very false sense of security" [@sprott2015coverage].
 
-The argument has a formal shape in the mutation-analysis literature, where artificial bugs are inserted to ask whether the testbench would fail. A vendor's account of its tool lists three conditions, quoted here as the vendor's: "The bug must be activated", "The bug must be propagated to an observable point", and "The bug must be detected; i.e. behavior is checked and a failure indicated" [@hampton2009fq]. An independent paper states the gap in one sentence: "Current approaches emphasize activation using coverage models but neglect propagation and detection" [@huang2015mutation]. Coverage of every kind measures activation only. Software testing reached the same conclusion by another route, in a study finding that coverage "is not strongly correlated with test suite effectiveness" [@inozemtseva2014coverage], which the book cites as the analogue and not as evidence about hardware.
+The argument has a formal shape in the mutation-analysis literature, where artificial bugs are inserted to ask whether the testbench would fail. A vendor's account of its tool lists three conditions, quoted here as the vendor's: "The bug must be activated", "The bug must be propagated to an observable point", and "The bug must be detected; i.e. behavior is checked and a failure indicated" [@hampton2009fq]. An independent paper states the gap in one sentence: "Current approaches emphasize activation using coverage models but neglect propagation and detection" [@huang2015mutation]. Coverage of every kind measures activation only. Software testing reached the same conclusion by another route, in a study finding that coverage "is not strongly correlated with test suite effectiveness" [@inozemtseva2014coverage], which the book cites as the analog and not as evidence about hardware.
 
 ::: {.callout-tip title="In Practice"}
 Every covergroup names the checker that would fail if the covered behavior were wrong. The pairing is a line in the plan next to the coverage item, as @sec-ch02 wrote it, and a reviewer of a coverage model asks for it before asking for the percentage. A covergroup that cannot name its checker is measuring stimulus for its own sake, and the worked example below shows what that looks like when the stimulus reaches a bug.
@@ -182,7 +185,7 @@ The table is @sec-ch05-tools's table for this chapter's constructs, one probe pe
 
 {{< include /examples/ch08-functional-coverage/support-matrix/matrix.md >}}
 
-Two lint artifacts of the release are not in the table because the table runs with warnings allowed, and every SystemVerilog example in this chapter meets them under the book's flags: a covergroup of any form draws an undriven-signal warning on an internal signal the tool names `__Vint`, and a covergroup with two or more arguments draws a hidden-variable warning on each. Both are fatal under `-Wall`. Each example directory therefore carries a one-rule waiver file that matches the internal name and nothing else, so that a real undriven signal still warns; it is the only waiver the book's own code carries, and it is spliced here so the reader can see what it excuses.
+Two lint artifacts of the release are not in the table because the table runs with warnings allowed, and every SystemVerilog example in this chapter meets them under the book's flags: a covergroup of any form draws an undriven-signal warning on an internal signal the tool names `__Vint`, and a covergroup with two or more arguments draws a hidden-variable warning on each. Both are fatal under `-Wall`. Each example directory therefore carries a minimal waiver file matching the internal `__Vint` name (plus a pinned `VARHIDDEN` line where a covergroup takes multiple arguments), so that a real undriven signal still warns; `auto-bins/lint.vlt` is spliced here so the reader can see what it excuses.
 
 ```{.text include="examples/ch08-functional-coverage/auto-bins/lint.vlt"}
 ```
@@ -245,21 +248,22 @@ Four things are moving, and the chapter claims no result for any of them. The la
 ::: {.callout-note title="Exercise"}
 1. Size, by hand, a cross of a 3-bit variable with the ten-bin coverpoint of @sec-ch08-cross's listing, then with `ignore_bins` removing every tuple where the variable is zero. Check both counts against the database.
 2. Rewrite the opener's bound three ways that give thirty-two, the deepest occupancy the FIFO can reach, and one more that gives seven, and say which of the four a reviewer would catch by reading.
-3. Take the bins-kinds listing, add an `ignore_bins` that empties one of its automatic bins, and say from the output alone what happened to the denominator under each rule.
-4. Replace the `illegal_bins` of @sec-ch08-bins's second listing with the assertion that it was standing in for, and then build the listing with coverage off. Say which run still fails.
-5. From the percentage listing's database, compute the group's score by both rules for a third coverpoint of eight bins with three hit, before running it. Then run it.
+3. Take the bins-kinds listing, add an `ignore_bins` that empties one of its explicit bins (such as `four`), and say from the output alone what happened to the denominator under each rule.
+4. Extend `tb_illegal.sv` and `tb_ignore_assert.sv` in @sec-ch08-bins with a second reserved command (`3'd6`), run both with sampling gated off (`+cov=0`), and explain why only the assertion catches the reserved command when coverage sampling is disabled.
+5. For the percentage listing, compute the group's score by both rules for a third coverpoint of eight bins with three hit, before running it. Then run it.
 6. Write an exclusion for the worked example's unreachable bin in the form of @sec-ch08-closure: a category, a sentence, and the condition under which it expires.
 7. Port one coverpoint of the worked example to the cocotb model and make its bins print the same hit counts under the same two phases.
 :::
 
 ## Further reading
 
-- Andrew Piziali, *Functional Verification Coverage Measurement and Analysis*, Kluwer, 2004 [@piziali2004coverage].
+- Andrew Piziali, *Functional Verification Coverage Measurement and Analysis*, Springer, 2004 [@piziali2004coverage].
 - Serdar Tasiran and Kurt Keutzer, *Coverage Metrics for Functional Validation of Hardware Designs*, IEEE Design & Test of Computers 18(4), 2001 [@tasiran2001coverage].
 - Jonathan Bromley and Mark Litterick, *Effective SystemVerilog Functional Coverage: Design and Coding Recommendations*, SNUG, 2016 [@bromleylitterick2016coverage].
 - Doug Smith and John Aynsley, *A Practical Look @ SystemVerilog Coverage – Tips, Tricks, and Gotchas*, DVCon US, 2011 [@smithaynsley2011coverage].
 - Jason Sprott, Paul Marriott and Matt Graham, *Navigating The Functional Coverage Black Hole: Be More Effective At Functional Coverage Modeling*, DVCon US, 2015 [@sprott2015coverage].
 - Stuart Sutherland, Don Mills and Chris Spear, *Gotcha Again*, SNUG San Jose, 2007, the coverage section [@sutherland2007gotchas].
 - Accellera, *Unified Coverage Interoperability Standard, Version 1.0*, 2012 [@ucis2012].
-- Bergeron, Cerny, Hunter and Nightingale, *Verification Methodology Manual for SystemVerilog*, the chapter on coverage-driven verification [@bergeron2005vmm].
-- IEEE Std 1800, the clause on functional coverage, cited here from the 2017 text, which this chapter read; the 2023 edition's clause-level numbering agrees at the level the chapter cites [@ieee1800-2017; @ieee1800-2023].
+- Janick Bergeron, Eduard Cerny, Alan Hunter and Andrew Nightingale, *Verification Methodology Manual for SystemVerilog*, Springer, 2006, the chapter on coverage-driven verification [@bergeron2005vmm].
+- Mayur Kubavat, *AI Coverage Closure: What Actually Closes Bins*, SiliconDV, 2026 [@silicondv-ai-coverage].
+- IEEE Std 1800-2023, Clause 19 (functional coverage), consulted directly alongside IEEE Std 1800-2017 [@ieee1800-2023; @ieee1800-2017].

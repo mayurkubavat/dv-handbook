@@ -318,7 +318,7 @@
   year        = {2012},
   month       = jun,
   url         = {https://www.accellera.org/images/downloads/standards/ucis/UCIS_Version_1.0_Final_June-2012.pdf},
-  note        = {Dated 2012-06-02. Overview page: https://www.accellera.org/downloads/standards/ucis}
+  note        = {Dated 2012-06-02. Overview page: https://www.accellera.org/downloads/standards/ucis. Accessed 2026-09-26}
 }
 
 @misc{iso26262-2018,
@@ -1072,7 +1072,8 @@
   year    = {2001},
   doi     = {10.1109/54.936247},
   volume    = {18},
-  number    = {4}
+  number    = {4},
+  pages     = {36--45}
 }
 
 % --- Standards (named, not quoted: see the research note's constraints) -----
@@ -2518,7 +2519,7 @@
   howpublished = {GitHub, lowRISC/dvsim},
   year         = {2026},
   url          = {https://github.com/lowRISC/dvsim},
-  note         = {Files cited: src/dvsim/cli/run.py (--fixed-seed, --reseed, --reseed-multiplier), src/dvsim/job/deploy.py (seed generation). Accessed 2026-09-12}
+  note         = {Files cited: src/dvsim/cli/run.py (--fixed-seed, --reseed, --reseed-multiplier), src/dvsim/job/deploy.py (seed generation, CovMerge, RunTest.post\_finish). Accessed 2026-09-26}
 }
 
 @misc{opentitan-setup-dv,
@@ -2866,7 +2867,7 @@
   howpublished = {GitHub, fvutils/pyucis},
   year         = {2026},
   url          = {https://github.com/fvutils/pyucis},
-  note         = {Apache-2.0. Reads/writes UCIS XML, YAML and binary; imports Verilator, cocotb-coverage and AVL coverage. Author name from the repository's build badge (dev.azure.com/mballance); verify before print. Last push 2026-08-31. Accessed 2026-09-26}
+  note         = {Apache-2.0. Reads/writes UCIS XML, YAML and binary; imports Verilator, cocotb-coverage and AVL coverage. Authorship confirmed against fvutils/pyucis project documentation. Last push 2026-08-31. Accessed 2026-12-29}
 }
 
 @misc{opentitan-cov-cfg,
@@ -2953,8 +2954,8 @@
   howpublished = {GitHub, verilator/verilator, issue 8458},
   year         = {2026},
   url          = {https://github.com/verilator/verilator/issues/8458},
-  note         = {Opened and closed 2026-09-23, after the 5.052 release;
-                  reproduced on 5.052 in this note. Accessed 2026-09-26}
+  note         = {Opened and closed 2026-09-23; fixed in Verilator 5.054.
+                  Accessed 2026-12-29}
 }
 
 @misc{verilator-covergroup-runtime,
@@ -4705,4 +4706,166 @@
   year         = {2026},
   url          = {https://arxiv.org/abs/2608.12635},
   note         = {Preprint, version 1 of 2026-08-12, single author, not peer reviewed; abstract read. Accessed 2026-11-16}
+}
+
+% --- Author publications, tools, and companion blogs -------------------------
+@misc{kubavat2026informal,
+  author       = {Mayur Kubavat},
+  title        = {{InFormal}: An Open-Source Formal Verifier for {SystemVerilog}},
+  howpublished = {arXiv:2612.05161},
+  year         = {2026},
+  doi          = {10.48550/arXiv.2612.05161},
+  note         = {Preprint (cs.LO), posted 2026-12-03}
+}
+
+@misc{kubavat2026svlangsdk,
+  author       = {Mayur Kubavat},
+  title        = {{svlang-sdk}: A Zero-Dependency Multi-Domain Compiler {SDK} for Modular {VLSI} Frontend Verification and {EDA}},
+  howpublished = {arXiv:2612.03431},
+  year         = {2026},
+  url          = {https://arxiv.org/abs/2612.03431},
+  note         = {Preprint (cs.AR), posted 2026-12-03. Accessed 2026-12-29}
+}
+
+@misc{kubavat2026svlangase,
+  author       = {Mayur Kubavat},
+  title        = {{svlang} and {svlang-lint}: A Pure-Rust {IEEE} 1800-2023 {SystemVerilog} Compiler Front End and Semantic Static Analyzer for Hardware Design and Verification},
+  howpublished = {Research Square preprint rs-11813840 (under review at Automated Software Engineering, Springer)},
+  year         = {2026},
+  note         = {CC-BY 4.0 preprint posted 2026-11-25}
+}
+
+@misc{kubavat2026svcc,
+  author       = {Mayur Kubavat},
+  title        = {{svcc}: {SystemVerilog}-to-{SystemC} {RTL} Compilation with {C++17}-Semantic Translation Validation},
+  howpublished = {arXiv:2611.31674},
+  year         = {2026},
+  url          = {https://arxiv.org/abs/2611.31674},
+  note         = {Preprint (cs.AR, cs.SE, cs.LO), posted 2026-11-24. Accessed 2026-12-29}
+}
+
+@misc{kubavat2026systemclp,
+  author       = {Mayur Kubavat},
+  title        = {Power-Aware Simulation and Formal Equivalence for Unmodified {SystemC} and {SystemVerilog} {RTL}},
+  howpublished = {arXiv:2611.36723},
+  year         = {2026},
+  url          = {https://arxiv.org/abs/2611.36723},
+  note         = {Preprint (cs.AR), posted 2026-11-30; submitted to IEEE TCAD. Accessed 2026-12-29}
+}
+
+@inproceedings{kubavat2027scbenchagent,
+  author    = {Mayur Kubavat},
+  title     = {{SCBench}: Do Verification Tools Help Coding Agents Maintain Open {SystemC} Libraries?},
+  booktitle = {Proceedings of the ICSE 2027 Workshop on Agentic Software Engineering (AGENT 2027)},
+  year      = {2027},
+  doi       = {10.2139/ssrn.7715040},
+  note      = {Accepted 2026-12-22 (IEEE CPS); preprint live on SSRN}
+}
+
+@misc{kubavat2026scbenchjss,
+  author       = {Mayur Kubavat},
+  title        = {Coding Agents Maintaining Open {SystemC} Verification Libraries: Audited Forks, a Frozen Benchmark, and a Sandboxed Evaluation Runner},
+  howpublished = {Submitted to Journal of Systems and Software (Elsevier, JSSOFTWARE-D-26-03856); data archive on Zenodo},
+  year         = {2026},
+  doi          = {10.5281/zenodo.24267897},
+  note         = {Submitted 2026-12-23; Zenodo artifact archive v2.0.0}
+}
+
+@misc{svpp-tool,
+  author       = {Mayur Kubavat},
+  title        = {{sv++} ({svpp}): {C++23} {IEEE} 1800-2023 {SystemVerilog}, {UVM}, {SystemC} and {UPF} Simulator and Verification Workbench},
+  howpublished = {GitHub repository, mayurkubavat/svpp},
+  year         = {2026},
+  url          = {https://github.com/mayurkubavat/svpp},
+  note         = {Version 1.13.1; IEEE 1800-2023 SV/UVM, §35 DPI-C, §36--38 VPI/cocotb, IEEE 1666 SystemC 3.0/TLM-2.0, IEEE 1801 UPF 3.1. Accessed 2026-12-29}
+}
+
+@misc{dvhandbook-dpic,
+  author       = {Mayur Kubavat},
+  title        = {Python-{UVM} Integration -- Building the {DPI-C} Bridge},
+  howpublished = {DV Handbook blog},
+  year         = {2026},
+  url          = {https://dvhandbook.blogspot.com/2026/01/building-dpi-c-bridge-step-by-step.html},
+  note         = {Published 2026-01-19. Accessed 2026-12-29}
+}
+
+@misc{dvhandbook-python-uvm,
+  author       = {Mayur Kubavat},
+  title        = {Python-{UVM} Integration -- Introduction and Overview},
+  howpublished = {DV Handbook blog},
+  year         = {2026},
+  url          = {https://dvhandbook.blogspot.com/2026/01/python-driven-uvm-testing-bridging.html},
+  note         = {Published 2026-01-19. Accessed 2026-12-29}
+}
+
+@misc{dvhandbook-svlang,
+  author       = {Mayur Kubavat},
+  title        = {Building {svlang}: A Pure-Rust {SystemVerilog} Front End for {DV}},
+  howpublished = {DV Handbook blog},
+  year         = {2026},
+  url          = {https://dvhandbook.blogspot.com/2026/11/building-svlang-pure-rust-systemverilog.html},
+  note         = {Published 2026-11-14. Accessed 2026-12-29}
+}
+
+@misc{dvhandbook-sva-conc,
+  author       = {Mayur Kubavat},
+  title        = {{SVA} Guide: Concurrent Assertions},
+  howpublished = {DV Handbook blog},
+  year         = {2016},
+  url          = {https://dvhandbook.blogspot.com/2016/08/concurrent-assertions.html},
+  note         = {Published 2016-08-07. Accessed 2026-12-29}
+}
+
+@misc{dvhandbook-systemc-tlm,
+  author       = {Mayur Kubavat},
+  title        = {{SystemC} Tutorial -- The Generic Payload and Blocking Transport},
+  howpublished = {DV Handbook blog},
+  year         = {2026},
+  url          = {https://dvhandbook.blogspot.com/2026/06/17-systemc-tutorial-generic-payload.html},
+  note         = {Published 2026-06-05. Accessed 2026-12-29}
+}
+
+@misc{silicondv-ai-coverage,
+  author       = {Mayur Kubavat},
+  title        = {{AI} Coverage Closure: What Actually Closes Bins},
+  howpublished = {SiliconDV blog},
+  year         = {2026},
+  url          = {https://silicondv.blogspot.com/2026/08/ai-coverage-closure-what-actually.html},
+  note         = {Published 2026-08-12. Accessed 2026-12-29}
+}
+
+@misc{silicondv-ai-playbook,
+  author       = {Mayur Kubavat},
+  title        = {{AI} for Design Verification: A Practitioner Playbook},
+  howpublished = {SiliconDV blog},
+  year         = {2026},
+  url          = {https://silicondv.blogspot.com/2026/05/ai-for-design-verification-practitioner.html},
+  note         = {Published 2026-05-14. Accessed 2026-12-29}
+}
+
+@misc{silicondv-context-eng,
+  author       = {Mayur Kubavat},
+  title        = {Context Engineering for {DV}: From Failure Bundles to Agent Loops},
+  howpublished = {SiliconDV blog},
+  year         = {2026},
+  url          = {https://silicondv.blogspot.com/2026/05/context-engineering-for-dv-from-failure.html},
+  note         = {Published 2026-05-23. Accessed 2026-12-29}
+}
+
+@misc{silicondv-observability,
+  author       = {Mayur Kubavat},
+  title        = {The Observability Triad for {UVM}: Logs, Metrics, and Traces},
+  howpublished = {SiliconDV blog},
+  year         = {2026},
+  url          = {https://silicondv.blogspot.com/2026/07/the-observability-triad-for-uvm-logs.html},
+  note         = {Published 2026-07-06. Accessed 2026-12-29}
+}
+
+@misc{silicondv-fingerprinting,
+  author       = {Mayur Kubavat},
+  title        = {Error Fingerprinting for {UVM} Regressions},
+  howpublished = {SiliconDV blog},
+  year         = {2026},
+  url          = {https://silicondv.blogspot.com/2026/09/error-fingerprinting-for-uvm.html},
+  note         = {Published 2026-09-17. Accessed 2026-12-29}
 }

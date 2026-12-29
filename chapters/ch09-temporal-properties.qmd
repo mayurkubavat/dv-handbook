@@ -539,4 +539,5 @@ Three things are moving, and the chapter claims no result for any of them. The f
 - Michael Kantrowitz and Lisa M. Noack, *I'm Done Simulating; Now What?*, Design Automation Conference, 1996 [@kantrowitznoack1996done].
 - The OpenTitan project's assertion macros, its TL-UL protocol checker and its formal-verification guide, as a large open body of assertions to read [@opentitan-prim-assert; @opentitan-tlul-assert; @opentitan-formal-readme].
 - IEEE Std 1800-2023, the clauses on assertions, on sampled-value functions and on binding [@ieee1800-2023].
-- The InFormal repository, for the tool's own account of what its shell accepts and how its results are checked [@informal-tool].
+- The InFormal repository and technical report, for the tool's own account of what its shell accepts and how its results are checked [@informal-tool; @kubavat2026informal].
+- Mayur Kubavat, *SVA Guide: Concurrent Assertions*, DV Handbook blog, 2016 [@dvhandbook-sva-conc].

@@ -4,7 +4,7 @@
 // group reports 0.00 and prints nothing; the never-built group has no
 // figure at all, and asking for one is a null dereference.
 class byte_cov;
-  byte b;                                // the byte the monitor saw
+  byte unsigned b;                       // the byte the monitor saw
 
   covergroup g_never_built;              // declared, never assigned
     cp: coverpoint b { bins lo = {[0:63]}; bins mid = {[64:191]};
@@ -28,7 +28,7 @@ class byte_cov;
   endfunction
 
   // The monitor calls this once per observed transaction.
-  task observe(byte v);
+  task observe(byte unsigned v);
     b = v;
     g_live.sample();
   endtask
@@ -36,7 +36,7 @@ endclass
 
 module tb_silent_group;
   byte_cov cov;
-  byte stream[6] = '{8'd5, 8'd40, 8'd63, 8'd200, 8'd250, 8'd255};
+  byte unsigned stream[6] = '{8'd5, 8'd40, 8'd63, 8'd200, 8'd250, 8'd255};
 
   initial begin
     cov = new;

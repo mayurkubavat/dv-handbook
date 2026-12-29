@@ -574,3 +574,4 @@ Three developments are visible from here, and this chapter's examples touch each
 - Armin Biere, Cyrille Artho and Viktor Schuppan, *Liveness Checking as Safety Checking*, 2002 [@biere2002liveness]: the reduction used in @sec-ch18-liveness.
 - Aaron R. Bradley and Zohar Manna, *Checking Safety by Inductive Generalization of Counterexamples to Induction*, FMCAD 2007 [@bradleymanna2007checking].
 - The documentation of SymbiYosys, for a second open tool with the same four modes [@sby-docs].
+- Mayur Kubavat, *InFormal: An Open-Source Formal Verifier for SystemVerilog*, arXiv:2612.05161, 2026 [@kubavat2026informal].

@@ -7,7 +7,7 @@ module tb_sampling_forms;
   bit  clk = 0;
   always #5 clk = ~clk;
 
-  byte data;                             // the bus: idles at 8'hff
+  byte unsigned data;                    // the bus: idles at 8'hff
   bit  valid;                            // high for one cycle per byte
   bit  a_on, b_on;                       // lane enables, seen by ref
 
@@ -29,7 +29,8 @@ module tb_sampling_forms;
 
   // Form 3: sample(b, ok) carries the value and its validity; the ref
   // argument is read live at every sample, not copied at new().
-  covergroup g_fn(ref bit lane_on) with function sample(byte b, bit ok);
+  covergroup g_fn(ref bit lane_on)
+      with function sample(byte unsigned b, bit ok);
     cp: coverpoint b iff (ok && lane_on) {
       bins q0 = {[0:63]};    bins q1 = {[64:127]};
       bins q2 = {[128:191]}; bins q3 = {[192:255]};
@@ -52,7 +53,7 @@ module tb_sampling_forms;
   end
 
   // The driver: a byte on cycles 1, 2, 4 and 6; the bus idles between.
-  task drive(byte d, bit v);
+  task drive(byte unsigned d, bit v);
     @(negedge clk); data = d; valid = v;
   endtask
 

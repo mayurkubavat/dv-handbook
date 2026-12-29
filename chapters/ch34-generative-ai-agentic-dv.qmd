@@ -232,3 +232,5 @@ The boundary in @fig-ch34-delegation moves when a task gains an independent judg
 - Beck, *Test-Driven Development: By Example* [@beck2002tdd]; DeMillo, Lipton and Sayward, "Hints on Test Data Selection" [@demillo1978mutation]; Inozemtseva and Holmes, "Coverage Is Not Strongly Correlated with Test Suite Effectiveness" [@inozemtseva2014coverage].
 - Bergeron, *Writing Testbenches* [@bergeron2003testbenches], on the independent checker.
 - Becker et al. (METR), "Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity" [@becker2025metr], and the 2025 DORA report [@dora2025report].
+- Mayur Kubavat, *SCBench: Do Verification Tools Help Coding Agents Maintain Open SystemC Libraries?*, ICSE 2027 AGENT Workshop (accepted) [@kubavat2027scbenchagent], and the extended benchmark and evaluation study [@kubavat2026scbenchjss].
+- Mayur Kubavat, *AI for Design Verification: A Practitioner Playbook* and *Context Engineering for DV: From Failure Bundles to Agent Loops*, SiliconDV, 2026 [@silicondv-ai-playbook; @silicondv-context-eng].

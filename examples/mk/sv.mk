@@ -3,7 +3,8 @@
 # ======================================================================
 #  Select the simulator with SIM on the command line or in the environment:
 #
-#      make run SIM=verilator      (default; free; used for this book)
+#      make run SIM=svpp           (sv++: IEEE 1800-2023 SV/UVM/DPI-C/VPI/SystemC)
+#      make run SIM=verilator      (default; free; used for Ch. 1–8 CI baseline)
 #      make run SIM=questa         (Siemens Questa / ModelSim: vlog + vsim)
 #      make run SIM=vcs            (Synopsys VCS: vcs + simv)
 #      make run SIM=xcelium        (Cadence Xcelium: xrun)
@@ -25,6 +26,36 @@ ifeq ($(UVM),1)
     UVM_SOURCE  := $(UVM_HOME)/src/uvm_pkg.sv
   endif
   UVM_RUNARGS := +UVM_TESTNAME=$(UVM_TEST) +UVM_VERBOSITY=UVM_MEDIUM
+endif
+
+# ======================================================================
+#  sv++ (svpp) -- IEEE 1800-2023 / UVM / DPI-C / VPI / SystemC simulator
+# ======================================================================
+ifeq ($(SIM),svpp)
+
+SVPP       ?= sv++
+SVPP_FLAGS ?= -timescale $(TIMESCALE)
+SVPP_UVM   ?= -uvm
+ifeq ($(UVM),1)
+  ifneq ($(UVM_HOME),)
+    SVPP_UVM_FLAGS := -uvmhome $(UVM_HOME)
+  else
+    SVPP_UVM_FLAGS := $(SVPP_UVM)
+  endif
+endif
+
+lint:
+	$(SVPP) check $(SVPP_FLAGS) $(SVPP_UVM_FLAGS) \
+	    --top $(TOP) $(SOURCES)
+
+ifeq ($(LINT_ONLY),1)
+run: lint
+else
+run:
+	$(SVPP) $(SVPP_FLAGS) $(SVPP_UVM_FLAGS) \
+	    --top $(TOP) $(SOURCES) $(UVM_RUNARGS) $(PLUSARGS)
+endif
+
 endif
 
 # ======================================================================

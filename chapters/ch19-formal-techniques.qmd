@@ -1005,3 +1005,4 @@ Four directions are visible from this chapter's examples, and the chapter claims
 - K. L. McMillan, *Circular Compositional Reasoning about Liveness* and *Verification of Infinite State Systems by Compositional Model Checking*, both CHARME 1999 [@mcmillan1999circular; @mcmillan1999compositional].
 - Jerry R. Burch and David L. Dill, *Automatic Verification of Pipelined Microprocessor Control*, CAV 1994 [@burch1994pipelined].
 - Armin Biere and Daniel Kroening, *SAT-Based Model Checking*, in the *Handbook of Model Checking*, Springer, 2018 [@bierekroening2018sat].
+- Mayur Kubavat, *InFormal: An Open-Source Formal Verifier for SystemVerilog*, arXiv:2612.05161, 2026 [@kubavat2026informal].
