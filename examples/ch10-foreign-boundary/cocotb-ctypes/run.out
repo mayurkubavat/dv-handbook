@@ -1,0 +1,4 @@
+Running on svpp version 1.14.0
+mismatch at push 15: DUT full=1, C ref full=0
+verdict: ctypes C ref caught DUT full=1 at count 15
+** TESTS=1 PASS=1 FAIL=0 SKIP=0 320.00  **

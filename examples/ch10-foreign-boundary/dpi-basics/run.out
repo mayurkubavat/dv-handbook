@@ -1,0 +1,6 @@
+pure add(-5, 3)       : -2
+scalar widths ok      : 1
+dirs tripled=12 acc=14
+strings ret=c:pkt out=ack
+c alias sv_mul7(6)    : 42
+verdict: Clause 35 scalars, directions, strings, alias pass

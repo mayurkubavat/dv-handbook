@@ -1,6 +1,6 @@
 {
-  "checked": "2026-12-30T02:04:43Z",
-  "pass": 166,
+  "checked": "2026-12-30T05:38:10Z",
+  "pass": 174,
   "fail": 0,
   "skipped_run": 3,
   "examples": [
@@ -506,6 +506,62 @@
       "lint": "pass",
       "run": "pass",
       "requires": "informal",
+      "expect": "pass"
+    },
+    {
+      "dir": "examples/ch10-foreign-boundary/cocotb-ctypes",
+      "lint": "pass",
+      "run": "pass",
+      "requires": "svpp",
+      "expect": "pass"
+    },
+    {
+      "dir": "examples/ch10-foreign-boundary/dpi-basics",
+      "lint": "pass",
+      "run": "pass",
+      "requires": "svpp",
+      "expect": "pass"
+    },
+    {
+      "dir": "examples/ch10-foreign-boundary/dpi-chandle",
+      "lint": "pass",
+      "run": "pass",
+      "requires": "svpp",
+      "expect": "pass"
+    },
+    {
+      "dir": "examples/ch10-foreign-boundary/dpi-export-open",
+      "lint": "pass",
+      "run": "pass",
+      "requires": "svpp",
+      "expect": "pass"
+    },
+    {
+      "dir": "examples/ch10-foreign-boundary/dpi-logic4",
+      "lint": "pass",
+      "run": "pass",
+      "requires": "svpp",
+      "expect": "pass"
+    },
+    {
+      "dir": "examples/ch10-foreign-boundary/formal-dpi-refusal",
+      "lint": "pass",
+      "run": "pass",
+      "requires": "informal",
+      "expect": "pass"
+    },
+    {
+      "dir": "examples/ch10-foreign-boundary/support-matrix",
+      "lint": "pass",
+      "run": "pass",
+      "requires": "svpp",
+      "expect": "pass"
+    },
+    {
+      "dir": "examples/ch10-foreign-boundary/worked-fifo-dpi",
+      "lint": "pass",
+      "run": "pass",
+      "requires": "svpp",
       "expect": "pass"
     },
     {

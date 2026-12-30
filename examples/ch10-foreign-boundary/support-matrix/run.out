@@ -1,0 +1,15 @@
+p01 `import "DPI-C" pure function` (si sv++:runs     vl:runs     iv:no build
+p02 scalar widths (`byte`, `shortint`, sv++:runs     vl:runs     iv:no build
+p03 argument directions (`input`, `out sv++:runs     vl:runs     iv:no build
+p04 `string` input, output, and return sv++:runs     vl:runs     iv:no build
+p05 `chandle` opaque C state across ca sv++:runs     vl:runs     iv:no build
+p06 wide 2-state vector `bit [127:0]`  sv++:runs     vl:runs     iv:no build
+p07 4-state vector `logic [7:0]` (`svL sv++:runs     vl:wrong    iv:no build
+p08 4-state scalar `logic` (`sv_0`/`sv sv++:runs     vl:no build iv:no build
+p09 packed struct argument (`struct pa sv++:runs     vl:runs     iv:no build
+p10 unsized open array (`svOpenArrayHa sv++:runs     vl:runs     iv:no build
+p11 `context` `svGetScope()` and `svDp sv++:runs     vl:runs     iv:no build
+p12 `export "DPI-C" function` via C `e sv++:runs     vl:runs     iv:no build
+p13 `export "DPI-C" task` advancing ti sv++:runs     vl:no build iv:no build
+p14 C identifier aliasing (`import "DP sv++:runs     vl:runs     iv:no build
+verdict: 14 probes: sv++ 14/14, Verilator 11/14, Icarus 0/14

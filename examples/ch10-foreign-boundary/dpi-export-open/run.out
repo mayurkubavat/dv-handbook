@@ -1,0 +1,5 @@
+export function cb  : 43 (expected 43)
+export task cb      : 15 at t=10 (expected 15 at t=10)
+wide128+pstruct ok  : 1
+open array sum      : 100 (expected 100)
+verdict: export fn/task, wide vectors, and open arrays pass

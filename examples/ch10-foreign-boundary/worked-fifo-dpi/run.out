@@ -1,0 +1,2 @@
+mismatch at push 15: DUT full=1, C ref full=0
+verdict: DPI-C C ref caught DUT full=1 at count 15

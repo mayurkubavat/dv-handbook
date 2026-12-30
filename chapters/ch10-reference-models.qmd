@@ -1,0 +1,254 @@
+# Reference Models and the Foreign Boundary {#sec-ch10}
+
+> A golden model written in another language does not remove bugs; it moves the hardest ones onto the wire between the two runtimes.
+
+::: {.callout-note title="Learning objectives"}
+After this chapter you can connect an existing C, Python, or SystemC reference model to a SystemVerilog testbench through DPI-C, VPI/cocotb, or lockstep co-simulation; choose between 2-state and 4-state crossings without hiding `X` or `Z`; isolate per-instance C state with `chandle` and `context`; diagnose boundary failures in bit layout, lifetime, and scheduling; and explain why a formal engine must refuse foreign calls instead of fabricating values.
+:::
+
+## Motivation: when two languages disagree by one unknown bit {#sec-ch10-motivation}
+
+An arithmetic unit, a cryptographic core, an instruction-set pipeline, or a DMA address translator rarely begins life as SystemVerilog. Its functional specification usually already exists as executable code in C, C++, SystemC, or Python, reviewed by architects and validated against software test suites long before the first RTL commit lands. Rewriting that specification a second time inside a SystemVerilog scoreboard wastes months and creates two models that drift apart on every specification revision. Worse, a SystemVerilog checker written by the same engineer who wrote the RTL tends to reuse the same bit-slicing idioms, reset assumptions, and boundary approximations, quietly turning the scoreboard into a mirror of the design rather than an independent oracle.
+
+Calling the existing foreign model directly from the testbench solves the duplication problem and introduces a new class of bugs at the seam between two runtimes. Every crossing translates types, bit representations, memory ownership, and simulation time. When that translation is sloppy, the failure is rarely a crash. A 4-state `logic [31:0]` bus carrying `32'h0000_00xx` out of an uninitialized register is silently coerced to `0` the instant it crosses into a 2-state C `int` parameter; the C model computes `0 + 1 = 1`, the checker compares `1` against a masked or coerced output, and a genuine reset bug vanishes without a single warning. A C reference library that stores queue state in file-scope `static` arrays passes every single-channel unit test and then corrupts channel A with channel B's bytes as soon as two DUT instances run in the same simulation. A Python predictor sampling a signal on `RisingEdge` instead of `ReadOnly` reads the previous cycle's non-blocking value and reports false mismatches on clean hardware.
+
+IEEE Std 1800-2023 standardizes two foreign interfaces for SystemVerilog: the Direct Programming Interface (DPI-C, Clause 35, Annex H, and Annex I) for direct subroutine calls into C and C++, and the Verilog Procedural Interface (VPI, Clauses 36 through 38 and Annex K) for event-driven inspection and driving from external runtimes such as `cocotb` [@ieee1800-2023; @cocotb-docs]. IEEE Std 1666-2023 standardizes SystemC and Transaction-Level Modeling (TLM-2.0) for C++ hardware and architectural models [@ieee1666-2023]. This chapter builds runnable examples for the DPI-C and VPI/`cocotb` boundaries on `sv++`, measures IEEE 1800-2023 Clause 35 DPI-C conformance across `sv++`, Verilator, and Icarus, explains SystemC/TLM-2.0 co-simulation architecture, and checks where formal verification on `informal` draws a hard soundness wall at the foreign boundary [@svpp-tool; @informal-tool].
+
+## Reference models and oracle independence {#sec-ch10-models}
+
+A reference model is an executable statement of what the design under test is required to compute, independent of how the RTL schedules gates and registers to compute it. Three levels of abstraction cover nearly every production verification environment, and picking the wrong level costs either schedule or bug-finding power:
+
+- **Bit-accurate functional models** take a transaction or input vector and return the exact architectural output bits with no notion of clock cycles. Cryptographic primitives, CRC engines, codecs, and floating-point units belong here. Because the model has no internal pipeline timing, it is cheap to maintain, fast to run, and immune to microarchitectural refactors.
+- **Transaction-level models (TLM)** add ordering, arbitration policy, memory side effects, and coarse latency or credit budgets without modeling pin-level handshakes. C++ SystemC/TLM-2.0 models of interconnects, caches, and DMA controllers sit at this level [@ieee1666-2023; @dvhandbook-systemc-tlm].
+- **Cycle-accurate models** predict pin state on every clock edge. They are expensive to keep synchronized with RTL pipeline changes and are justified only when cycle-exact latency or stall behavior is itself part of the architectural contract.
+
+::: {.callout-note title="Definition"}
+**Oracle independence** is the property that the reference model derives its expected outputs from the specification rather than from the RTL implementation's internal state, signal names, or coding shortcuts. A reference model that reaches into DUT internals to copy control flags or reuses the RTL's own arithmetic helper functions cannot detect a shared flaw in either.
+:::
+
+Crossing into C, C++, or Python enforces a useful structural barrier: the foreign model sees only the arguments the testbench passes across the boundary, never internal DUT nets. That barrier works only if the testbench passes raw interface observations (the bits a monitor sampled on the pins, including `X` and `Z` when present) and does not pre-digest them using DUT-internal knowledge.
+
+## Direct Programming Interface (DPI-C) {#sec-ch10-dpic}
+
+IEEE Std 1800-2023 Clause 35 defines the Direct Programming Interface as a two-layer mechanism: a SystemVerilog layer governing declarations, types, argument directions, and call properties (§35.3.1), and a foreign C layer defined by Annex H and the standard header `svdpi.h` in Annex I (§35.3.2) [@ieee1800-2023]. Unlike VPI, DPI-C calls cross into C with ordinary function-call overhead and no handle-lookup ceremony: "Calls of imported functions are indistinguishable from calls of SystemVerilog functions" [@ieee1800-2023, sec. 35.2.1].
+
+Every imported subroutine resolves to a global linkage symbol in C (§35.4) and is declared with `import "DPI-C"` following Syntax 35-1 (§35.5.4) [@ieee1800-2023]. Notice the exact keyword order in the standard grammar: an optional property (`pure` or `context`) precedes an optional C identifier alias (`c_id =`), which precedes `function` or `task`. Writing `c_id = pure function` violates Syntax 35-1 and fails to parse on compliant front ends.
+
+Three semantic rules govern every DPI-C import (§35.5.1–§35.5.5 and Annex H, Table H.1) [@ieee1800-2023]:
+
+1. **Pure vs. context vs. default properties (§35.5.2–§35.5.3):** A `pure` function must be non-`void`, must have no `output` or `inout` arguments, must not touch external state, and may be eliminated or memoized by the simulator if its return value is unused or its inputs repeat. A `context` subroutine tells the simulator to bind the active hierarchy scope before entering C so the foreign code may call `svGetScope()`, VPI routines, or exported SystemVerilog subroutines. An unannotated import may keep C-side state (such as a `chandle` table or file handle) but must not call DPI scope APIs or exported SystemVerilog routines.
+2. **Argument directions (§35.5.1.2, H.8.6–H.8.8):** `input` arguments are passed by value for basic scalar types (`int`, `byte`, `real`, `chandle`, `string`, scalar `bit`/`logic`) and by `const` pointer for packed vectors and structs (open arrays are passed by `svOpenArrayHandle`, H.8.6). `output` and `inout` arguments are passed by pointer; an imported function must never read the initial value of an `output` formal.
+3. **Exact scalar width and signedness mapping (Annex H, Table H.1 and H.7.4):** Table H.1 maps SystemVerilog `byte` to C `char`, `shortint` to `short int`, `int` to `int`, `longint` to `long long`, `real` to `double`, `string` to `const char*`, and `chandle` to `void*`, and H.7.4 adds the matching `unsigned` types (`byte unsigned` to `unsigned char`, `longint unsigned` to `unsigned long long`). Because plain C `char` has implementation-defined signedness (unsigned by default on ARM64 Linux, signed on x86-64 and macOS), portable C code should use `<stdint.h>` types (`int8_t` for `byte`, `uint8_t` for `byte unsigned`, `int16_t` for `shortint`, `int64_t` for `longint`, `uint64_t` for `longint unsigned`). Function return types are restricted to small values: `void`, 2-state integer scalars (`byte`, `shortint`, `int`, `longint`, signed or unsigned per H.7.4/H.8.9), `real`, `shortreal`, `chandle`, `string`, or scalar `bit`/`logic` (§35.5.5).
+
+The first example exercises all five fundamentals in one run: a `pure` signed integer call, signed and unsigned scalar widths alongside `real`, `input`/`output`/`inout` directions, `string` input/output/return passing, and C identifier aliasing (`pure c_mul7 = function int sv_mul7`).
+
+```{.c include="examples/ch10-foreign-boundary/dpi-basics/dpi_basics.c"}
+```
+
+```{.systemverilog include="examples/ch10-foreign-boundary/dpi-basics/tb_dpi_basics.sv"}
+```
+
+```{.text include="examples/ch10-foreign-boundary/dpi-basics/run.out"}
+```
+
+Every procedural variable with an inline initializer inside the static `initial` block is declared explicitly `automatic`. IEEE Std 1800-2023 §6.21 requires explicit lifetime qualification on initialized variables declared in static blocks; strict front ends such as `svlang` and `sv++` enforce this rule directly rather than guessing whether the author wanted static persistence across calls [@ieee1800-2023, sec. 6.21; @svpp-tool].
+
+::: {.callout-tip title="In Practice"}
+If a C reference library must compile cleanly across both dynamic-library flows (`sv++ -sv_lib`) and Verilator's C++ compilation pipeline, wrap every DPI entry point in `#ifdef __cplusplus extern "C" { #endif` guards. Verilator compiles user `.c` files with the host C++ compiler; without `extern "C"`, the C++ compiler mangles the function names and linking against the generated DPI wrapper fails with undefined symbols.
+:::
+
+### Per-instance state with `chandle` and `context` {#sec-ch10-chandle}
+
+The single most common architectural mistake when wrapping an existing C model is leaving model state in file-scope `static` variables. That shortcut works for a block-level testbench with one DUT instance and fails silently the day an integration testbench instantiates two channels, two cores, or two FIFOs in the same simulation: both instances push into and pop from the same C global array, scrambling each other's predictions.
+
+IEEE Std 1800-2023 solves per-instance isolation with two complementary mechanisms: opaque `chandle` pointers (§35.5.5, Table H.1) and `context` scope queries (§35.5.3, H.9) [@ieee1800-2023]. A `chandle` carries a C `void*` opaquely through SystemVerilog (where it can be stored in a class or module, passed back to C, and compared against `null`, but never dereferenced or cast to an integer). Each testbench instance calls a C constructor (`fifo_create`) to heap-allocate its own state struct, passes that handle on every push/pop/query call, and releases it with `fifo_destroy` at end of test. Notice the memory-ownership rule of §35.5.1.4 and H.6.6: each side owns and frees only the memory it allocated [@ieee1800-2023].
+
+When C code also needs to identify which SystemVerilog hierarchy instance called it (for diagnostic messages or per-instance lookup tables keyed by `svPutUserData`), declaring the import `context` populates the active `svScope`, readable via `svGetScope()` and `svGetNameFromScope()` (Annex H.9.3). The standard header also defines `svDpiVersion()`, which returns `"1800-2005"` (or the deprecated `"SV3.1a"`) to report the ABI compatibility level (Annex H.14.1 and Annex I.3) [@ieee1800-2023].
+
+The next example compiles both patterns into one C library (`fifo_ref.c`), which will also serve as the golden model for the worked example later in this chapter. First it demonstrates the shared-global corruption between two channels; then it isolates the same two channels behind `chandle` handles and prints the `context` scope name and `svDpiVersion()`.
+
+```{.c include="examples/ch10-foreign-boundary/dpi-chandle/fifo_ref.c"}
+```
+
+```{.systemverilog include="examples/ch10-foreign-boundary/dpi-chandle/tb_dpi_chandle.sv"}
+```
+
+```{.text include="examples/ch10-foreign-boundary/dpi-chandle/run.out"}
+```
+
+With the shared global, channel B pops `a1` instead of its own `b2` because channel A pushed first into the single static ring buffer. With `chandle`, channel B pops `b2`, channel A pops `a1`, both queues empty cleanly, and `fifo_context_info` reports both the calling instance path (`tb_dpi_chandle`) and the standard ABI string (`1800-2005`).
+
+### Vectors, 4-state `aval`/`bval`, and open arrays {#sec-ch10-vectors}
+
+Real hardware interfaces are rarely 32-bit signed integers. Bus payloads are 128-bit or 512-bit packed vectors, control signals carry 4-state `logic` values (`0`, `1`, `X`, `Z`), and packet testbenches pass variable-length unpacked arrays. Annex H and Annex I of IEEE Std 1800-2023 define exact canonical C layouts for each of these [@ieee1800-2023]:
+
+- **2-state packed vectors (`bit [N-1:0]`):** Passed as `svBitVecVal*` (an array of `uint32_t` words, sized by `SV_PACKED_DATA_NELEMS(N)`), ordered least-significant 32-bit chunk first (`a[0]` holds bits `[31:0]`, `a[3]` holds `[127:96]`) (Annex H.7.7, H.10.1.2).
+- **4-state packed vectors (`logic [N-1:0]`):** Passed as `svLogicVecVal*` (Annex H.10.1.2, Annex I.3), where each 32-bit word is a `struct { uint32_t aval; uint32_t bval; }` using the Verilog/PLI two-bit encoding per bit position defined in IEEE Std 1800-2023 §38.15 (`vpi_get_value()`) and Annex K: `(aval=0, bval=0)` is `0`, `(1, 0)` is `1`, `(0, 1)` is `Z`, and `(1, 1)` is `X` [@ieee1800-2023].
+- **4-state scalar (`logic`):** Passed as `svLogic` (`uint8_t`) with constants `sv_0 = 0`, `sv_1 = 1`, `sv_z = 2`, and `sv_x = 3` (Annex H.10.1.1, Annex I.3).
+- **Open arrays (`input int a[]`):** An unsized unpacked array formal passes an opaque `svOpenArrayHandle` whose bounds, length, and element pointers are queried at runtime with `svLow(h, 1)`, `svHigh(h, 1)`, `svSize(h, 1)`, and `svGetArrElemPtr1(h, i)` (Annex H.12) [@ieee1800-2023].
+
+The 4-state boundary is where the nastiest verification blind spots hide. Passing a 4-state `logic [31:0]` variable carrying `32'h0000_00xx` into a DPI import declared with 2-state `input int` forces an implicit 4-state-to-2-state conversion at the call site: every `X` and `Z` bit collapses to `0` before the C function starts executing. On `sv++`, passing `--xprop-warn-2state` catches that coercion at runtime and emits an explicit `[XPROP-2STATE]` diagnostic naming the imported function, argument, value, and simulation time; using `logic [7:0]` (`svLogicVecVal`) and scalar `logic` (`svLogic`) preserves all four states losslessly in both directions.
+
+```{.c include="examples/ch10-foreign-boundary/dpi-logic4/dpi_logic4.c"}
+```
+
+```{.systemverilog include="examples/ch10-foreign-boundary/dpi-logic4/tb_dpi_logic4.sv"}
+```
+
+```{.text include="examples/ch10-foreign-boundary/dpi-logic4/run.out"}
+```
+
+Read the first four lines of `run.out` closely. The 2-state call receives `0` and returns `1`, silently erasing the eight unknown bits; only the simulator's `--xprop-warn-2state` check flags the truncation. In contrast, `dpi_logic4_roundtrip` receives `8'b10xz_01zx` as `aval=0xa5, bval=0x33` and returns `8'bxz10_xz01` (`aval=0xa9, bval=0xcc`) with every `X` and `Z` bit intact, and `dpi_scalar_logic` round-trips all four `svLogic` constants and outputs `1'bz`.
+
+::: {.callout-warning title="Pitfall"}
+Never pass a DUT's 4-state `logic` outputs into a 2-state C `int`, `uint64_t`, or `svBitVecVal` DPI import without an explicit unknown-bit guard. In a 2-state simulator such as Verilator, 4-state `X`/`Z` values cannot be represented across the DPI boundary at all (measured as `wrong` in @tbl-ch10-support); even in a 4-state simulator, a 2-state DPI formal silently coerces `X` and `Z` to `0` unless you either transport `svLogicVecVal` and check `bval != 0` in C or assert `!$isunknown(sig)` on the SystemVerilog side before crossing.
+:::
+
+### Calling back into SystemVerilog (`export "DPI-C"`) {#sec-ch10-export}
+
+Sometimes control must flow in the reverse direction: a C driver or bus-functional model needs to invoke a SystemVerilog function to read status or invoke a SystemVerilog task that advances simulation time (`#10` or `@(posedge clk)`). IEEE Std 1800-2023 §35.7 and §35.8 support this via `export "DPI-C" function` and `export "DPI-C" task` [@ieee1800-2023].
+
+Two rules are non-negotiable on callbacks (§35.5.3, §35.5.1.5, §35.8):
+
+1. Any imported C subroutine that calls an exported SystemVerilog function or task must be declared `context`. Calling an export from a non-context import is undefined behavior because the simulator has not established the target scope.
+2. Only an imported `task` (never a `function`) may call a time-consuming exported `task`. Because an exported task can suspend on `#` delays or `@` events, the C call frame may remain suspended across multiple simulation threads and must be reentrant (§35.5.1.5). Exported tasks return `int` in C (`1` if the calling SystemVerilog thread was disabled by a `disable` statement, `0` on normal completion) (§35.9, Annex H.8.2) [@ieee1800-2023].
+
+The next example combines C-to-SV `export "DPI-C"` function and time-consuming task callbacks (invoked via standard C `extern` declarations) with 128-bit `svBitVecVal` word-order verification, a packed `struct`, and an unsized open array.
+
+```{.c include="examples/ch10-foreign-boundary/dpi-export-open/dpi_export_open.c"}
+```
+
+```{.systemverilog include="examples/ch10-foreign-boundary/dpi-export-open/tb_dpi_export_open.sv"}
+```
+
+```{.text include="examples/ch10-foreign-boundary/dpi-export-open/run.out"}
+```
+
+Both callbacks execute directly from the shared library (`sv_cb_mul(7) + 1 = 43` and `sv_wait_add(10, res)` advancing time from `0` to `10` and writing `15` to `res`), `in128[0]` confirms LSB-first canonical word ordering (`0x11223344`), the packed struct packs `hi` above `lo` (`0xA55A`), and `c_sum_open_array` queries bounds dynamically via `svLow`, `svHigh`, `svSize`, and `svGetArrElemPtr1`.
+
+## VPI and Python predictors (`cocotb`) {#sec-ch10-vpi}
+
+DPI-C assumes the testbench is written in SystemVerilog and calls out into C. Many teams invert that architecture: they keep the DUT in SystemVerilog and write the entire stimulus, monitor, and scoreboard in Python using `cocotb`, reusing NumPy, SciPy, cryptography libraries, or existing C libraries through Python's `ctypes` foreign-function interface [@cocotb-docs; @dvhandbook-python-uvm].
+
+Under the hood, `cocotb` talks to the simulator through IEEE Std 1800-2023 Clauses 36 through 38: the Verilog Procedural Interface (VPI) [@ieee1800-2023]. Every `await` in a `cocotb` coroutine registers a VPI callback through `vpi_register_cb()` (§38.36) and returns control to the simulator's event loop [@ieee1800-2023, sec. 38.36; @cocotb-timing-model]:
+
+- **`RisingEdge(dut.clk)` / `FallingEdge(dut.clk)`** register a `cbValueChange` event callback (§38.36.1) on the clock handle and wake the coroutine immediately when the clock value changes (in the Active or NBA update phase where the transition occurs).
+- **`ReadWrite()`** registers a `cbReadWriteSynch` simulation-time callback (§38.36.2), executing in the `Pre-NBA` or `Post-NBA` region (before or after non-blocking assignments per IEEE Std 1800-2023 §4.10 and §38.36.2) while still permitting new writes that can schedule another delta cycle.
+- **`ReadOnly()`** registers a `cbReadOnlySynch` simulation-time callback (§38.36.2), executing in the `Postponed` region at the end of the current time step after all active and NBA delta cycles have converged; writes are forbidden in `ReadOnly`, making it the safe region for passive monitors that sample settled combinational outputs [@cocotb-timing-model].
+
+That scheduling boundary explains the classic VPI off-by-one bug. Writing `dut.wr_en.value = 1` inside a `cocotb` coroutine after `await RisingEdge(dut.clk)` schedules a non-blocking drive for the current clock step (just like `<=` in SystemVerilog, @sec-ch04). Reading `dut.full.value` immediately on the very next `RisingEdge` sees the state *before* the new clock edge's NBA update completes; reading after `ReadOnly()` (or on the subsequent edge after the DUT has registered the transaction) sees the updated state.
+
+The listing below drives the exact FIFO RTL from @sec-ch01 on `sv++ cocotb` and loads the exact same `fifo_ref.c` shared library from @sec-ch10-chandle via Python `ctypes`, proving that one C reference model can back both a SystemVerilog DPI-C testbench and a Python VPI testbench without duplicating a single line of model logic.
+
+```{.python include="examples/ch10-foreign-boundary/cocotb-ctypes/test_fifo_ctypes.py"}
+```
+
+```{.text include="examples/ch10-foreign-boundary/cocotb-ctypes/run.out"}
+```
+
+Notice the two-hop foreign boundary here: `sv++` calls into Python over VPI, and Python calls into `libfifo_ref` over `ctypes`. Because `ctypes` marshals `fifo_create`'s return value as `ctypes.c_void_p` (mirroring SystemVerilog's `chandle`), the Python testbench gets the same per-instance heap isolation and catches the @sec-ch01 FIFO's full-at-15 bug on push 15.
+
+::: {.callout-tip title="In Practice"}
+Use DPI-C when the hot loop lives in SystemVerilog (UVM environments, cycle-by-cycle scoreboards, high-throughput packet or crypto checks) and per-call overhead matters. Use VPI/`cocotb` when the testbench logic benefits from Python's ecosystem (protocol parsers, reference DSP/ML models, rapid bring-up) and the simulator crosses the boundary once per clock edge or transaction rather than millions of times per second inside a tight combinational loop.
+:::
+
+## SystemC and TLM-2.0 reference models {#sec-ch10-systemc}
+
+When an SoC architecture team already maintains a SystemC virtual platform under IEEE Std 1666-2023, the reference model is no longer a passive C function library: it is a concurrent C++ simulation with its own event scheduler, `sc_module` hierarchy, `sc_signal` channels, and TLM-2.0 `tlm_generic_payload` transactions passed over `b_transport` or `nb_transport_fw`/`nb_transport_bw` sockets [@ieee1666-2023; @dvhandbook-systemc-tlm].
+
+Connecting SystemVerilog RTL to a SystemC model requires bridging two distinct event queues and two distinct value systems:
+
+1. **Scheduler synchronization:** Either the two kernels run in lockstep inside one process (sharing one time axis and synchronizing delta cycles at each time advance, as in `sv++`'s in-process `svpp_sc` co-simulation runtime [@svpp-tool]), or one simulator compiles the other as a slave library (for example, Verilator's `--sc` mode wrapping an RTL module inside an `sc_module`). In-process lockstep co-simulation avoids inter-process IPC serialization latency while preserving both languages' native 4-state and TLM semantics.
+2. **4-state value mapping:** SystemVerilog's 4-state `logic [N-1:0]` uses the same four-value lattice (`0`, `1`, `Z`, `X`) as SystemC's `sc_dt::sc_lv<N>` (`Log_0`, `Log_1`, `Log_Z`, `Log_X`). Translating through a 2-state `uint64_t` or `sc_bv<N>` breaks X-propagation across the SV/SystemC seam just as badly as a 2-state DPI-C `int` does; preserving planar `aval`/`bval` words directly into `sc_lv` keeps unknown values visible on both sides [@svpp-tool; @kubavat2026systemclp].
+3. **Compile-time equivalence and translation validation:** Rather than hand-writing a separate SystemC twin that can diverge from the RTL, a compiler can translate synthesizable SystemVerilog RTL directly into C++17 SystemC and check that the generated SystemC matches the original RTL semantically. `svcc` takes this approach, pairing SystemVerilog-to-SystemC compilation with C++17-semantic translation validation [@kubavat2026svcc], and subsequent work extends simulation and formal equivalence across unmodified SystemC and SystemVerilog RTL under IEEE 1801 UPF power intent [@kubavat2026systemclp].
+
+## Boundary pitfalls and formal soundness {#sec-ch10-pitfalls}
+
+Five recurring failure modes account for most hours lost debugging foreign reference models:
+
+1. **Silent 4-state collapse (`X`/`Z` to `0`):** Passing `logic` signals into 2-state C or Python integers erases unknowns before the model executes. Defend with `svLogicVecVal`, runtime truncation diagnostics (`sv++ --xprop-warn-2state`), or explicit `!$isunknown(...)` assertions at the boundary.
+2. **Signedness and width truncation:** SystemVerilog `byte` is signed (`-128..127`), whereas hardware bytes are usually unsigned (`0..255`). Declaring `input byte` in SystemVerilog next to `uint8_t` in C sign-extends `8'hFF` to `-1` in SystemVerilog expressions while C sees `255`. Always match `byte unsigned` with `uint8_t`, `longint unsigned` with `uint64_t`, and check wide vectors against `SV_PACKED_DATA_NELEMS(N)`.
+3. **C memory leaks and dangling string pointers:** IEEE 1800-2023 §35.5.1.4 and Annex H.8.10 forbid C code from freeing memory passed by the simulator and warn that simulator-owned `const char*` pointers from `input string` arguments are valid only for the duration of the DPI call [@ieee1800-2023]. Copy strings into caller-owned buffers if they must outlive the call, and pair every `chandle` allocator with a destructor called in the scoreboard's cleanup phase.
+4. **Delta-cycle and region skew:** Calling a DPI-C checker in the Active region on a clock edge before non-blocking assignments settle compares the new stimulus against the previous cycle's DUT output; sampling a VPI signal on `RisingEdge` instead of `ReadOnly` triggers the same off-by-one mismatch (@sec-ch04). Always establish whether the reference model checks pre-edge or post-NBA state and enforce that region consistently.
+5. **Formal soundness across the foreign boundary:** A formal model checker converts RTL into a bit-level or word-level transition relation over finite-state Boolean or SMT formulas (@sec-ch17, @sec-ch18). Arbitrary compiled C code behind `import "DPI-C"` has no transition relation in the RTL netlist: it may allocate heap memory, read files, mutate globals, or diverge. A formal tool that silently stubs an imported DPI-C function to return `0` is **unsound** because it proves properties that fail under real C behavior; a tool that silently treats it as an unconstrained free variable produces spurious counterexamples without warning the user that the model was altered.
+
+The only sound behavior for a formal engine encountering `import "DPI-C"` in RTL is to **fail closed** with an explicit diagnostic. The next example feeds an RTL module calling an imported DPI-C function into `informal lower` [@informal-tool; @kubavat2026informal].
+
+```{.systemverilog include="examples/ch10-foreign-boundary/formal-dpi-refusal/dpi_in_rtl.sv"}
+```
+
+```{.text include="examples/ch10-foreign-boundary/formal-dpi-refusal/run.out"}
+```
+
+`informal lower` refuses the design immediately with exit status `1` and names the exact source location and imported symbol (`DPI-C import function 'c_fn' is not supported in RTL/formal lowering`). When formal verification needs a reference model, the model must be written in a synthesizable subset (SystemVerilog or formally lowered SystemC as in @kubavat2026systemclp) or abstracted explicitly as a documented cut-point or black-box assumption (@sec-ch19).
+
+::: {.callout-warning title="Pitfall"}
+Never leave `import "DPI-C"` calls inside synthesizable RTL guarded only by `ifdef SYNTHESIS` without verifying that the simulation and formal builds still model the same functional contract. A formal proof that passes only because a preprocessor macro replaced a DPI-C model with a stub proves nothing about the unstubbed design.
+:::
+
+## What runs where {#sec-ch10-tools}
+
+Open-source simulators differ sharply at the foreign boundary, and trusting a tool's documentation without probing the C ABI is how 4-state collapse or broken callbacks reach regression. The table below is regenerated directly by `examples/ch10-foreign-boundary/support-matrix/matrix.py`, which compiles and executes 14 self-checking IEEE 1800-2023 Clause 35 probes across `sv++`, Verilator, and Icarus Verilog. Each probe compiles a real C library against `svdpi.h` (with `#ifdef __cplusplus extern "C"` guards so Verilator's C++ toolchain can link it fairly) and checks runtime output for `PROBE PASS`.
+
+{{< include /examples/ch10-foreign-boundary/support-matrix/matrix.md >}}
+
+Three findings jump straight out of @tbl-ch10-support:
+
+- **`sv++ 1.14.0` passes 14 of 14 DPI-C probes**, including 4-state `svLogicVecVal` (`aval`/`bval`) and scalar `svLogic` round-trips, `svDpiVersion()` returning `"1800-2005"`, and direct C `extern` calls to both `export "DPI-C" function` and time-consuming `export "DPI-C" task` [@svpp-tool]. (Native `sv++ cocotb` VPI execution is verified separately in @sec-ch10-vpi.)
+- **Verilator 5.054 passes 11 of 14 probes** and fails the exact three constructs tied to 4-state simulation and suspended exported tasks: `logic [7:0]` (`svLogicVecVal`) compiles and runs but prints the wrong answer (`wrong`) because Verilator is fundamentally a 2-state simulator that collapses `X`/`Z` values; scalar 4-state `logic` passed `1'bz` fails to build (`Unsupported tristate construct: ARG`); and `export "DPI-C" task` containing `#10` fails to build (`Unsupported: Timing controls inside DPI-exported tasks`). Verilator also compiles C DPI sources as C++, requiring `extern "C"` linkage guards in portable C headers.
+- **Icarus Verilog 13.0 passes 0 of 14 probes** (`no build` across every row) because Icarus does not implement Clause 35 DPI-C; testbenches targeting Icarus cross the foreign boundary through VPI (`cocotb`) instead.
+
+## Worked example: one C golden model behind two testbenches {#sec-ch10-example}
+
+@sec-ch01 introduced a 16-entry synchronous FIFO (`fifo.sv`) with one deliberate defect: its `full` flag asserts at 15 entries instead of 16. @sec-ch10-chandle wrote a clean, instance-isolated C reference model (`fifo_ref.c`) behind an opaque `chandle`. In @sec-ch10-vpi, Python's `cocotb` loaded that exact C shared library via `ctypes` and caught the full-at-15 bug over VPI. Now a SystemVerilog testbench binds the exact same `fifo_ref.c` library via DPI-C `chandle` on `sv++` and runs the identical 16-push sequence against the same DUT.
+
+```{.systemverilog include="examples/ch10-foreign-boundary/worked-fifo-dpi/tb_fifo_dpi.sv"}
+```
+
+```{.text include="examples/ch10-foreign-boundary/worked-fifo-dpi/run.out"}
+```
+
+Compare `worked-fifo-dpi/run.out` with `cocotb-ctypes/run.out` from @sec-ch10-vpi: both testbenches print the identical failure line (`mismatch at push 15: DUT full=1, C ref full=0`) because both call the exact same compiled C state machine (`fifo_create`, `fifo_push`, `fifo_count`, `fifo_destroy`). The SystemVerilog testbench uses `chandle` over DPI-C; the Python testbench uses `ctypes.c_void_p` over VPI; and because `fifo_ref.c` wraps its functions in `#ifdef __cplusplus extern "C"`, a C++ or SystemC testbench can also link the FIFO model functions directly through a matching header without rewriting the model (splitting `fifo_context_info` into a separate DPI-only shim when building a standalone C++ binary without a DPI runtime).
+
+::: {.callout-note title="Worked Example"}
+One C golden library (`fifo_ref.c`) backs both runnable testbenches in this chapter with zero duplicated specification logic: SystemVerilog via DPI-C `chandle` and Python/`cocotb` via `ctypes` over VPI (and its `extern "C"` FIFO functions remain directly linkable from C++/SystemC co-simulation or, with the `svdpi.h` context helper separated, standalone C++). Because state lives in a heap-allocated `fifo_model_t` rather than file-scope globals, the same reference library scales from one FIFO instance to an entire multi-channel SoC without changing a line of model code.
+:::
+
+## Future directions {#sec-ch10-future}
+
+::: {.callout-important title="Future Directions"}
+Four active lines of work are reshaping the foreign boundary. First, unified in-process simulators such as `sv++` eliminate inter-process IPC between SystemVerilog, SystemC/TLM-2.0, and Python by running DPI-C, VPI, and lockstep SystemC inside one address space with planar 4-state preservation [@svpp-tool]. Second, translation-validated compilers such as `svcc` compile synthesizable SystemVerilog RTL directly into C++17 SystemC and prove equivalence against the source RTL, removing the manual drift between RTL and C++ architectural models [@kubavat2026svcc]. Third, power-aware equivalence flows extend formal and simulation cross-checking across unmodified SystemC and SystemVerilog RTL under IEEE 1801 UPF power intent [@kubavat2026systemclp]. Fourth, benchmark studies such as `SCBench` evaluate whether verification tools actually help coding agents maintain and repair real open-source SystemC verification libraries under sandboxed, reproducible harnesses [@kubavat2027scbenchagent; @kubavat2026scbenchjss]. As agentic workflows take on more testbench plumbing, strict ABI probes like @tbl-ch10-support and fail-closed formal checks become the guardrails that keep generated bridges honest.
+:::
+
+## Summary {#sec-ch10-summary}
+
+- Reuse existing C, C++, SystemC, or Python specifications as reference models to preserve oracle independence, and pick the lightest abstraction level (functional, TLM, or cycle-accurate) that still checks the contract.
+- Follow IEEE Std 1800-2023 Clause 35 Syntax 35-1 and Annex H Table H.1/H.7.4 strictly: `pure`/`context` precedes any `c_id =` alias, `byte` is signed in SystemVerilog (use `int8_t` in portable C rather than plain `char`), `byte unsigned` pairs with `uint8_t`, and portable C libraries wrap DPI entry points in `#ifdef __cplusplus extern "C"`.
+- Isolate per-instance C state behind opaque `chandle` pointers; never store model state in C file-scope globals, and declare `context` whenever C queries `svGetScope()` or calls back into exported SystemVerilog subroutines.
+- Treat 4-state-to-2-state crossings as silent bug factories: pass `logic` vectors via `svLogicVecVal` (`aval`/`bval`) or enable runtime truncation checks (`sv++ --xprop-warn-2state`) and explicit `!$isunknown` guards.
+- Remember the VPI scheduling regions (`cbValueChange`, `cbReadWriteSynch`, `cbReadOnlySynch`) when writing `cocotb` predictors so stimulus drives and monitor reads never land on opposite sides of an NBA update.
+- Formal engines cannot invent semantics for arbitrary C code; a sound formal tool such as `informal` fails closed on `import "DPI-C"` rather than fabricating zero.
+- Measure your simulator's DPI-C ABI before trusting it: on the measured 14-probe suite, `sv++ 1.14.0` passes 14 of 14, Verilator 5.054 passes 11 of 14 (dropping 4-state `X`/`Z` and time-consuming exported tasks), and Icarus 13.0 passes 0 of 14.
+
+## Exercises {#sec-ch10-exercises}
+
+::: {.callout-note title="Exercise"}
+1. Modify `examples/ch10-foreign-boundary/dpi-logic4/tb_dpi_logic4.sv` to pass `8'b10xz_01zx` through a `byte unsigned` DPI import instead of `logic [7:0]`. Observe both the value C receives and the `[XPROP-2STATE]` warning printed by `sv++ --xprop-warn-2state`, then add an explicit `bval != 0` unknown-bit detector in `dpi_logic4.c`.
+2. Replace the `chandle` calls in `examples/ch10-foreign-boundary/worked-fifo-dpi/tb_fifo_dpi.sv` with `global_push`/`global_pop` and instantiate two FIFOs of depths 8 and 16 driven out of phase. Identify the exact cycle on which channel 1 corrupts channel 0's prediction.
+3. In `examples/ch10-foreign-boundary/dpi-export-open/dpi_export_open.c`, deliberately swap `in128[0]` and `in128[3]` and re-run `make run` to confirm that IEEE 1800-2023 Annex H canonical word order places the least-significant 32 bits in word `0`.
+4. Extend `examples/ch10-foreign-boundary/cocotb-ctypes/test_fifo_ctypes.py` to sample `dut.full.value` in `ReadOnly()` immediately after the 15th push versus on the following `RisingEdge`, and explain why the two sampling points agree or differ by one clock cycle.
+5. Add a second `import "DPI-C"` function to `examples/ch10-foreign-boundary/formal-dpi-refusal/dpi_in_rtl.sv` and run `informal lower`. Explain in one paragraph why treating an imported C function as returning `0` is unsound while treating it as an unconstrained free variable creates false counterexamples.
+:::
+
+## Further reading {#sec-ch10-reading}
+
+- IEEE, *IEEE Std 1800-2023, IEEE Standard for SystemVerilog: Unified Hardware Design, Specification, and Verification Language*, Clauses 35–38 and Annexes H, I, and K, 2024 [@ieee1800-2023].
+- IEEE, *IEEE Std 1666-2023, IEEE Standard for Standard SystemC Language Reference Manual*, 2023 [@ieee1666-2023].
+- cocotb contributors, *cocotb documentation* and *cocotb 2.1 Documentation: Timing Model*, 2026 [@cocotb-docs; @cocotb-timing-model].
+- Mayur Kubavat, *Python-UVM Integration: Introduction and Overview* and *Building the DPI-C Bridge*, DV Handbook, 2026 [@dvhandbook-python-uvm; @dvhandbook-dpic].
+- Mayur Kubavat, *SystemC Tutorial: The Generic Payload and Blocking Transport*, DV Handbook, 2026 [@dvhandbook-systemc-tlm].
+- Mayur Kubavat, *`sv++` (`svpp`): C++23 IEEE 1800-2023 SystemVerilog, UVM, SystemC and UPF Simulator and Verification Workbench*, 2026 [@svpp-tool].
+- Mayur Kubavat, *`svcc`: SystemVerilog-to-SystemC RTL Compilation with C++17-Semantic Translation Validation*, arXiv:2611.31674, 2026 [@kubavat2026svcc].
+- Mayur Kubavat, *Power-Aware Simulation and Formal Equivalence for Unmodified SystemC and SystemVerilog RTL*, arXiv:2611.36723, 2026 [@kubavat2026systemclp].
+- Mayur Kubavat, *SCBench: Do Verification Tools Help Coding Agents Maintain Open SystemC Libraries?*, ICSE 2027 AGENT Workshop, 2027 [@kubavat2027scbenchagent], and the extended evaluation archive [@kubavat2026scbenchjss].
+- Mayur Kubavat, *InFormal: An Open-Source Formal Verifier for SystemVerilog*, arXiv:2612.05161, 2026 [@kubavat2026informal; @informal-tool].

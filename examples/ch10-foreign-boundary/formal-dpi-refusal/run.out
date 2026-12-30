@@ -1,0 +1,4 @@
+Error: not supported yet: dpi_in_rtl.sv:10:19: DPI-C import function 'c_fn'
+is not supported in RTL/formal lowering
+informal exit status: 1
+verdict: formal lowering failed closed on DPI-C import

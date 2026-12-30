@@ -1,0 +1,4 @@
+global bug  : chB got a1 (expected B2), chA got b2
+chandle ok  : chB got b2, chA got a1, rem=0
+context info: scope=tb_dpi_chandle svDpiVersion=1800-2005
+verdict: chandle isolates instances; svDpiVersion=1800-2005

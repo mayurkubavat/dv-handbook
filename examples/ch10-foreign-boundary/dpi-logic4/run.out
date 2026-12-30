@@ -1,0 +1,7 @@
+Warning: [XPROP-2STATE] 4-state value '32'b000000000000000000000000xxxxxxxx'
+truncated to 2-state on 'DPI import 'dpi_2state_add1' arg 'x'' at t=0
+c received logic[7:0] : aval=0xa5 bval=0x33
+2-state dpi(32'hxx)+1 : 1 (X collapsed to 0)
+4-state out logic[7:0]: xz10xz01 (expected xz10xz01)
+4-state scalar out    : z (expected z)
+verdict: svLogicVecVal preserves X/Z; 2-state int warns X-loss
