@@ -1,0 +1,17 @@
+=== 1. Naive reset retiming (-latency 1): catches reset mismatch ===
+mode: SEC  spec: pipe_spec  imp: pipe_imp_naive  latency: 1
+check  kind  spec <-> imp  status  engine  detail
+----------------------------------------------------------------------
+sec_out_y  sec_output  y [8b]  cex  engine  mismatch at depth 2
+=== 2. Retimed reset (-latency 1): proven equivalent ===
+mode: SEC  spec: pipe_spec  imp: pipe_imp_retimed  latency: 1
+check  kind  spec <-> imp  status  engine  detail
+----------------------------------------------------------------------
+sec_out_y  sec_output  y [8b]  proven  engine  (equivalent @ +1 cyc)
+=== 3. Binary vs one-hot FSM state recoding (-latency 0) ===
+mode: SEC  spec: fsm_bin  imp: fsm_onehot  latency: 0
+check  kind  spec <-> imp  status  engine  detail
+----------------------------------------------------------------------
+sec_out_busy  sec_output  busy [1b]  proven  engine  (equivalent)
+sec_out_valid  sec_output  valid [1b]  proven  engine  (equivalent)
+verdict: SEC catches naive reset and proves retimed + FSM

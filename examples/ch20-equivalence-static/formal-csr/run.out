@@ -1,0 +1,31 @@
+=== 1. Buggy CSR bank (plain write on RW1C STATUS) ===
+property  type  status  engine  detail
+CSR::csr_lock_en_reset  assert  proven  engine  [non-vacuous]
+CSR::csr_lock_en_read  assert  proven  engine  [non-vacuous]
+CSR::csr_lock_en_access  assert  proven  engine  [non-vacuous]
+CSR::csr_lock_en_no_alias  assert  proven  engine  [non-vacuous]
+CSR::csr_ctrl_val_reset  assert  proven  engine  [non-vacuous]
+CSR::csr_ctrl_val_read  assert  proven  engine  [non-vacuous]
+CSR::csr_ctrl_val_access  assert  proven  engine  [non-vacuous]
+CSR::csr_ctrl_val_lock  assert  proven  engine  [non-vacuous]
+CSR::csr_ctrl_val_no_alias  assert  proven  engine  [non-vacuous]
+CSR::csr_status_flag_reset  assert  proven  engine  [non-vacuous]
+CSR::csr_status_flag_read  assert  proven  engine  [non-vacuous]
+CSR::csr_status_flag_access  assert  cex  engine  depth 2
+CSR::csr_status_flag_no_alias assert  proven  engine  [non-vacuous]
+=== 2. Fixed CSR bank (RW0C + regwen + RW1C) ===
+property  type  status  engine  detail
+CSR::csr_lock_en_reset  assert  proven  engine  [non-vacuous]
+CSR::csr_lock_en_read  assert  proven  engine  [non-vacuous]
+CSR::csr_lock_en_access  assert  proven  engine  [non-vacuous]
+CSR::csr_lock_en_no_alias  assert  proven  engine  [non-vacuous]
+CSR::csr_ctrl_val_reset  assert  proven  engine  [non-vacuous]
+CSR::csr_ctrl_val_read  assert  proven  engine  [non-vacuous]
+CSR::csr_ctrl_val_access  assert  proven  engine  [non-vacuous]
+CSR::csr_ctrl_val_lock  assert  proven  engine  [non-vacuous]
+CSR::csr_ctrl_val_no_alias  assert  proven  engine  [non-vacuous]
+CSR::csr_status_flag_reset  assert  proven  engine  [non-vacuous]
+CSR::csr_status_flag_read  assert  proven  engine  [non-vacuous]
+CSR::csr_status_flag_access  assert  proven  engine  [non-vacuous]
+CSR::csr_status_flag_no_alias assert  proven  engine  [non-vacuous]
+verdict: check_csr caught W1C bug and proved 13/13 clean

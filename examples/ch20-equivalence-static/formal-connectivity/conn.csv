@@ -1,0 +1,9 @@
+# OpenTitan / JasperGold-style connectivity specification
+CONNECTION, c_direct, conn_fabric, a, conn_fabric, y_direct
+CONNECTION, c_mux_a,  conn_fabric, a, conn_fabric, y_mux
+CONDITION, , sel, 1'b0, 1'b0
+CONNECTION, c_mux_b,  conn_fabric, b, conn_fabric, y_mux
+CONDITION, , sel, 1'b1, 1'b1
+CONNECTION, c_pipe,   conn_fabric, a, conn_fabric, y_pipe
+LATENCY, 1, 1
+CONNECTION, c_bug,    conn_fabric, a, conn_fabric, y_bug

@@ -1,0 +1,16 @@
+=== 1. CLA vs behavioral addition (-lec) ===
+mode: LEC  spec: adder_spec  imp: adder_cla  latency: 0
+check  kind  spec <-> imp  status  engine  detail
+----------------------------------------------------------------------
+lec_out_sum  lec_output  sum [5b]  proven  engine  (equivalent)
+=== 2. Don't-care case arm under -x_mode free ===
+mode: LEC  spec: xcase_spec  imp: xcase_imp  latency: 0
+check  kind  spec <-> imp  status  engine  detail
+----------------------------------------------------------------------
+lec_out_y  lec_output  y [8b]  cex  engine  mismatch at depth 0
+=== 3. Don't-care case arm under -x_mode gold_zero ===
+mode: LEC  spec: xcase_spec  imp: xcase_imp  latency: 0  x_mode: gold_zero
+check  kind  spec <-> imp  status  engine  detail
+----------------------------------------------------------------------
+lec_out_y  lec_output  y [8b]  proven  engine  (equivalent)
+verdict: LEC proves CLA and exposes x_mode free vs gold_zero

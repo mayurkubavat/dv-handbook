@@ -1,0 +1,45 @@
+=== 0. svlang lint: 0 findings ===
+=== 1. Formal setup audit ===
+FV setup report (elaborated=true, top=subsys_spec):
+  clocks (configured): clk
+  reset  (configured): !rst_n (resetless flops: 1)
+  undriven signals  : 0
+  black boxes  : none
+  cut points  : none
+  abstractions  : none
+  helper assumes  : none
+  findings (1):
+  [info] SETUP-RESETLESS-FLOPS: 1 of 5 flop(s) have no asynchronous reset
+(may have sync reset or start uninitialized; run `check_xprop` to audit)
+=== 2. Exact 2-copy X-propagation (-to out_data -cond out_valid) ===
+target  category  status  engine  detail
+----------------------------------------------------------------------
+subsys_spec.out_data  explicit  proven  engine  (X-clean)
+=== 3. CSR verification (subsys_regs.hjson) ===
+property  type  status  engine  detail
+CSR::csr_lock_en_reset  assert  proven  engine  [non-vacuous]
+CSR::csr_lock_en_read  assert  proven  engine  [non-vacuous]
+CSR::csr_lock_en_access  assert  proven  engine  [non-vacuous]
+CSR::csr_lock_en_no_alias  assert  proven  engine  [non-vacuous]
+CSR::csr_mask_val_reset  assert  proven  engine  [non-vacuous]
+CSR::csr_mask_val_read  assert  proven  engine  [non-vacuous]
+CSR::csr_mask_val_access  assert  proven  engine  [non-vacuous]
+CSR::csr_mask_val_lock  assert  proven  engine  [non-vacuous]
+CSR::csr_mask_val_no_alias  assert  proven  engine  [non-vacuous]
+CSR::csr_bypass_en_reset  assert  proven  engine  [non-vacuous]
+CSR::csr_bypass_en_read  assert  proven  engine  [non-vacuous]
+CSR::csr_bypass_en_access  assert  proven  engine  [non-vacuous]
+CSR::csr_bypass_en_no_alias  assert  proven  engine  [non-vacuous]
+=== 4. Connectivity verification (subsys_conn.csv) ===
+property  type  status  engine  detail
+Connectivity::dbg_bypass_on  assert  proven  engine  [non-vacuous]
+Connectivity::dbg_bypass_off assert  proven  engine  [non-vacuous]
+=== 5. Sequential equivalence (subsys_spec vs subsys_opt) ===
+mode: SEC  spec: subsys_spec  imp: subsys_opt  latency: 0
+check  kind  spec <-> imp  status  engine  detail
+----------------------------------------------------------------------
+sec_out_rdata  sec_output  rdata [32b]  proven  engine  (equivalent)
+sec_out_out_valid  sec_output  out_valid [1b]  proven  engine  (equivalent)
+sec_out_out_data  sec_output  out_data [8b]  proven  engine  (equivalent)
+sec_out_dbg_mux  sec_output  dbg_mux [8b]  proven  engine  (equivalent)
+verdict: sign-off clean (xprop=1/1 csr=13/13 conn=2/2 sec=4/4)

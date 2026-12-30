@@ -1,0 +1,29 @@
+// OpenTitan-style HJSON register specification for check_csr.
+{
+  name: "csr_bank"
+  regwidth: "32"
+  registers: [
+    {
+      name: "LOCK"
+      swaccess: "rw0c"
+      resval: "0x1"
+      fields: [
+        { bits: "0", name: "en", resval: "0x1" }
+      ]
+    }
+    {
+      name: "CTRL"
+      regwen: "LOCK"
+      fields: [
+        { bits: "7:0", name: "val", swaccess: "rw", resval: "0x05" }
+      ]
+    }
+    {
+      name: "STATUS"
+      swaccess: "rw1c"
+      fields: [
+        { bits: "7:0", name: "flag", resval: "0x0f" }
+      ]
+    }
+  ]
+}

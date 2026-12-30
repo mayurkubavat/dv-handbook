@@ -1,0 +1,13 @@
+bad_block.sv findings:
+  line 10: [WARNING] RTL-DAT-009 (TwoStateRtlPort)
+  line 16: [WARNING] RTL-FSM-002 (FsmUnreachableState)
+  line 19: [WARNING] RTL-SYN-002 (PartialResetInAlwaysFf)
+  line 26: [WARNING] RTL-FSM-001 (NonExhaustiveEnumCase)
+  line 26: [WARNING] RTL-FSM-003 (FsmDeadlockState)
+  line 29: [WARNING] SVL-COR-008 (IdenticalBranches)
+  line 37: [WARNING] RTL-CDC-001 (UnsynchronizedCdcCrossing)
+  line 41: [WARNING] RTL-DAT-007 (FourStateToTwoStateAssign)
+  line 44: [ERROR] RTL-DAT-002 (CasexProhibited)
+  line 45: [ERROR] RTL-DAT-003 (EqualityWithXz)
+good_block.sv findings: 0
+verdict: svlang lint caught 9 RTL rules on bad_block, 0 on good

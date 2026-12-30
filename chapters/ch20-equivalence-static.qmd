@@ -1,0 +1,288 @@
+# Equivalence, Structural and Static Verification {#sec-ch20}
+
+> The fastest testbench is the one you never have to write: a static rule or a formal app driven directly by the specification.
+
+::: {.callout-note title="Learning objectives"}
+After this chapter you can run semantic static linting (`svlang lint`) to catch structural CDC, reset, FSM, and X-optimism defects before simulation; verify X-propagation without 3-valued gate pessimism using exact 2-copy self-composition (`check_xprop`); prove combinational (`LEC`) and sequential (`SEC`) equivalence across retiming, state recoding, and X-modeling policies (`check_sec`); prove SoC wiring and register-bank compliance directly from CSV and HJSON specifications (`check_conn`, `check_csr`); and combine all five checks into one repeatable sign-off flow.
+:::
+
+## Motivation: the bugs that neither random tests nor custom SVA catch cheaply {#sec-ch20-motivation}
+
+Consider two routine engineering changes on an already-verified block. First, an RTL engineer inserts a pipeline register between an 8-bit adder and a constant XOR mask (`y <= (a + b) ^ 8'h5A`) to close timing, resets the new intermediate flop `sum_q` to `8'h00`, and shifts the downstream consumer by one cycle. Directed and random tests run after a ten-cycle warm-up pass cleanly; yet on the first cycle after reset deassertion, the pipelined block emits `8'h00 ^ 8'h5A = 8'h5A` instead of `8'h00`. Second, a top-level integrator wires forty interrupt lines and a thirty-register CSR bank from a spreadsheet specification; one 8-bit bus is rotated by one bit and one `RW1C` (write-1-to-clear) status register is coded as a plain write. Writing bespoke SVA properties or directed UVM sequences for every wire, every register field, every reset-less datapath flop, and every timing-closure optimization does not scale.
+
+Between dynamic simulation and custom Formal Property Verification (@sec-ch18, @sec-ch19) sit two complementary layers of automated verification:
+
+- **Static and structural verification** analyzes elaborated SystemVerilog ASTs, type systems, clock/reset graphs, and FSM transition tables without unrolling time or running a solver. It runs in milliseconds and catches whole classes of coding, CDC, reset, and FSM defects on every commit [@kubavat2026svlangsdk; @kubavat2026svlangase; @dvhandbook-svlang; @svlang-tool].
+- **Specification-driven Formal Apps** turn compact machine-readable artifacts (a reference RTL module, an X-propagation target list, a connectivity CSV, or a register HJSON file) into proof obligations automatically [@kubavat2026informal; @informal-tool-031], discharging them with the SAT/SMT/IC3 engines of @sec-ch17 and @sec-ch18.
+
+This chapter walks through all five pillars in order of proof strength, verified on `svlang 0.10.4` and `informal 0.3.1`: static linting (`svlang lint`), exact 2-copy formal X-propagation (`check_xprop`), combinational and sequential equivalence (`check_sec`), formal connectivity (`check_conn`), and formal CSR verification (`check_csr`), closing with an end-to-end sign-off flow on one register-controlled subsystem.
+
+## Static linting, structural CDC, and formal setup audits {#sec-ch20-lint}
+
+@sec-ch03 introduced netlist-level structural CDC and reset-tree analysis over a flattened Yosys graph (and defined reset domain crossings conceptually). Static linting operates one layer earlier, on the elaborated IEEE Std 1800-2023 AST and symbol table, where original SystemVerilog types (`logic` vs. `bit`, `enum` variants, `casex` vs. `casez`, `always_ff` reset branches) are still intact [@ieee1800-2023; @kubavat2026svlangase].
+
+::: {.callout-note title="Definition"}
+**Static verification** analyzes the syntax, elaborated types, and structural graphs (clock domains, reset trees, FSM transition relations) of a design without executing test vectors or unrolling sequential state over time. It trades path-sensitivity for speed and completeness over syntactic and structural bug patterns.
+:::
+
+Four families of RTL defects belong in a pre-simulation static lint gate because simulation either masks them or needs lucky stimulus to reach them:
+
+1. **4-state to 2-state and X-optimism traps:** Assigning a 4-state `logic` net to a 2-state `bit` port or variable silently converts `X` and `Z` to `0` (IEEE Std 1800-2023 §6.11); comparing against `8'hxx` with `==` yields `x` (false in conditionals, §11.4.5, whereas 4-state testbench checks require `===` or wildcard `==?` per §11.4.6); and `casex` treats dynamic `x` bits as don't-care wildcards (§12.5.1) [@ieee1800-2023; @turpin2003x].
+2. **Unsynchronized clock-domain crossings:** Sampling a multi-bit register driven in `clk_a` directly inside an `always_ff @(posedge clk_b)` block without a Gray-coded FIFO or handshake synchronizer risks metastability and word tearing [@cummings2008cdc; @plassan2018cdc].
+3. **Partial reset inside `always_ff`:** Resetting some flops in an asynchronous-reset `always_ff` block while omitting others in the same block forces synthesis tools to infer clock-enable muxes gated by reset on the unreset flops, and hides which registers are intentionally unreset.
+4. **FSM structural defects:** Enum-typed state machines with unreachable states, deadlocked states that have no outgoing transition, or non-exhaustive `case` statements masked by a catch-all `default:` arm.
+
+The first example packs all four families into `bad_block.sv`, repairs every defect cleanly in `good_block.sv`, and runs `svlang lint` on both.
+
+```{.systemverilog include="examples/ch20-equivalence-static/svlang-lint-audit/bad_block.sv"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/svlang-lint-audit/good_block.sv"}
+```
+
+```{.text include="examples/ch20-equivalence-static/svlang-lint-audit/run.out"}
+```
+
+`svlang lint` flags all nine RTL rules plus `SVL-COR-008` (identical `S_RUN` and `S_STUCK` case branches) in one pass on `bad_block.sv` and exits clean (`0` findings) on `good_block.sv`. In `good_block.sv`, the cross-domain path is eliminated by unifying the block onto a single clock `clk_a` (where a second clock is unavoidable, use a dedicated 2-FF synchronizer or Gray-coded FIFO as in @sec-ch03), the intentionally unreset flop `unreset_r` lives in its own clock-only `always_ff` block, `q_out` is 4-state `logic`, `casez` replaces `casex`, synthesizable `==` compares against the known 2-state constant `8'hA5` (reserving `===` and `==?` for 4-state checks in testbenches and assertions), and every enum state has a live exit transition.
+
+::: {.callout-tip title="In Practice"}
+Run semantic static linting (`svlang lint`) and formal setup auditing (`check_fv_setup`) before launching long formal proofs or UVM regressions. Static lint catches syntactic X-masks and missing resets in milliseconds; `check_fv_setup` confirms right after elaboration that every declared clock, reset expression, undriven net, and reset-less flop matches intent before any solver starts.
+:::
+
+## Formal X-propagation via 2-copy self-composition {#sec-ch20-xprop}
+
+Even when RTL passes static lint with zero warnings, production designs intentionally omit resets on wide datapath registers, SRAM arrays, and pipeline payload flops to save area, routing, and reset-tree power. Those flops start at unknown `X` after reset and rely on a reset control flag (`valid_q`) to qualify downstream reads.
+
+Verifying that `X` never leaks into an architectural output exposes a famous dilemma documented by Turpin [@turpin2003x]:
+
+- **RTL simulation is X-optimistic:** Under IEEE Std 1800-2023 §12.4, `if (sel)` treats `sel === 1'bx` as false and takes the `else` branch cleanly, hiding real uninitialized-control bugs [@ieee1800-2023, sec. 12.4; @turpin2003x].
+- **3-valued gate-level simulation is X-pessimistic:** Replacing unknown control bits with a single symbolic `X` causes reconvergent expressions such as `unreset_sel ? x : x` or `a & ~a` to evaluate to `X` even though both Boolean assignments (`unreset_sel = 0` and `unreset_sel = 1`) produce the exact same value `x`.
+
+Formal X-propagation resolves both failures at once through **exact 2-copy self-composition** [@kubavat2026informal; @informal-tool-031]. Given a design $M$ with primary inputs $I$ and X-sources $U$ (unreset flop initial values, `'x` literals, and undriven nets), the checker builds a product miter of two identical copies $M_1$ and $M_2$:
+
+- Both copies receive the exact same known primary inputs $I$ on every cycle.
+- Each X-source bit $u \in U$ gets two independent free Boolean variables, $u_1$ in $M_1$ and $u_2$ in $M_2$.
+- For an observation target $t$ and optional qualifier condition $c$, the checker proves that whenever $c$ holds, $t_1 = t_2$ (and by default also proves $c_1 = c_2$, ensuring the qualifier itself cannot be `X`).
+
+If $t_1 = t_2$ for all assignments to $(u_1, u_2)$, no unknown power-on state can ever affect $t$, regardless of reconvergent muxes. If the solver finds a trace with $t_1 \neq t_2$, that trace is a genuine, non-spurious X-leakage witness.
+
+The next example runs `check_fv_setup` and `check_xprop` on `xprop_dut.sv`, which pairs a reset `valid_q` flag with an unreset `data_q` register and feeds a reconvergent mux driven by an unreset select bit `unreset_sel`.
+
+```{.systemverilog include="examples/ch20-equivalence-static/xprop-2copy/xprop_dut.sv"}
+```
+
+```{.tcl include="examples/ch20-equivalence-static/xprop-2copy/xprop.tcl"}
+```
+
+```{.text include="examples/ch20-equivalence-static/xprop-2copy/run.out"}
+```
+
+Read all four blocks of `run.out` together:
+
+1. `check_fv_setup` reports immediately that 2 of the 3 flops (`data_q` and `unreset_sel`) have no asynchronous reset.
+2. Checking `data_q` unqualified fails at depth 1 (`cex`, X-leakage), because before the first write (`we = 1`) the unreset power-on value of `data_q` can differ between the two copies.
+3. Adding `-cond valid_q` proves `data_q` `X-clean`, because `valid_q` resets to `0` and rises only on a cycle where `we = 1` overwrites `data_q` with known `wdata`.
+4. Checking `mux_safe` (whose select `unreset_sel` is never reset) proves `X-clean` without a waiver: because both arms equal `valid_q ? data_q : 8'h00`, the two copies agree whether `unreset_sel` powers up as `0` or `1`, eliminating 3-valued gate X-pessimism completely.
+
+::: {.callout-warning title="Pitfall"}
+Qualifying `check_xprop -to target -cond valid` is sound only when `valid` itself is X-clean. If `valid` can be `X`, a check that only compares `target_1 == target_2` when `valid_1 && valid_2` misses the case where copy 1 asserts `valid` and copy 2 does not. By default `check_xprop -cond` enforces both `!isunknown(cond)` and `cond |-> !isunknown(target)`; never waive X on the qualifier (`-cond_known_only`) without an independent proof that the qualifier resets cleanly.
+:::
+
+## Combinational equivalence checking (LEC) {#sec-ch20-lec}
+
+Logical (or combinational) Equivalence Checking (**LEC**) proves that two combinational circuits, or two sequential circuits with identical state-register mappings, compute the same Boolean output and next-state functions for every input assignment. Modern LEC engines build a miter circuit $y_{\text{spec}} \oplus y_{\text{imp}}$, reduce it by structural hashing and internal cut-point sweeping (originating in Kuehlmann and Krohm's cut-and-heap algorithm), and discharge the remaining miter outputs with SAT [@kuehlmann1997cuts; @sec-ch17].
+
+When both specification and implementation are 2-state Boolean functions, equivalence is unambiguous: $f_{\text{spec}}(x) = f_{\text{imp}}(x)$ for all $x$. When the specification contains explicit don't-care assignments (`default: y = 8'hxx;`), the answer depends on the **X-modeling policy** (`-x_mode` in `check_sec`):
+
+- Under **`-x_mode free`** (the sound default), every `X` bit in the specification is lowered as an unconstrained free Boolean input. An implementation that resolves the don't-care arm to `8'h00` fails equivalence whenever that free input takes a non-zero value, warning that the two circuits disagree on an unguarded X-cone.
+- Under **`-x_mode gold_zero`**, `X` literals in the specification are treated as `0` (matching a 2-state simulation convention where an implementation zeroes the unused arm), which proves equivalent only when the verifier explicitly accepts that don't-care interpretation.
+
+The listing below proves a 4-bit carry-lookahead adder (`adder_cla.sv`) equivalent to behavioral addition (`adder_spec.sv`) under `check_sec -lec`, and then contrasts `-x_mode free` against `-x_mode gold_zero` on `xcase_spec.sv` versus `xcase_imp.sv`.
+
+```{.systemverilog include="examples/ch20-equivalence-static/lec-cla/adder_spec.sv"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/lec-cla/adder_cla.sv"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/lec-cla/xcase_spec.sv"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/lec-cla/xcase_imp.sv"}
+```
+
+```{.tcl include="examples/ch20-equivalence-static/lec-cla/lec.tcl"}
+```
+
+```{.text include="examples/ch20-equivalence-static/lec-cla/run.out"}
+```
+
+`lec_out_sum` proves equivalent across all $2^8 = 256$ input pairs with no testbench, while `lec_out_y` demonstrates why X-mode must be part of the equivalence sign-off contract: `-x_mode free` catches the `sel == 2'd3` don't-care divergence at depth 0, whereas `-x_mode gold_zero` proves equivalence once `8'hxx` is resolved to zero.
+
+## Sequential equivalence checking (SEC), retiming, and state recoding {#sec-ch20-sec}
+
+Combinational LEC requires a one-to-one register correspondence between specification and implementation. Real RTL optimizations routinely break register correspondence:
+
+- **Pipelining and retiming** move registers across combinational clouds (or add pipeline stages with a constant latency offset $L$), changing both the number of flip-flops and the required reset values [@leiserson1991retiming].
+- **FSM state recoding** replaces a compact binary-encoded state register with a wider one-hot or Gray-coded state register, leaving no one-to-one flop mapping at all.
+- **Clock gating and power optimization** suppress flop updates when downstream logic does not read them, causing internal state bits to differ while observable outputs remain identical.
+
+Sequential Equivalence Checking (**SEC**) drops the register-mapping requirement and instead proves **input/output trace equivalence** on the product finite-state machine $M_{\text{spec}} \times M_{\text{imp}}$ from reset onward (following Pixley's sequential hardware equivalence formulation) [@pixley1992sec]. For a pipelined implementation delayed by $L$ cycles (`-latency L`), the product miter shifts the specification's outputs through an $L$-cycle delay line and proves that $y_{\text{imp}}(t) = y_{\text{spec}}(t - L)$ for all $t \ge L$ using k-induction and IC3/PDR (@sec-ch18).
+
+The next example exercises both classic SEC scenarios in one run:
+
+1. **Retiming (`-latency 1`):** `pipe_spec.sv` computes `y <= (a + b) ^ 8'h5A` in one cycle. `pipe_imp_naive.sv` splits the addition and XOR across two stages and naively resets `sum_q <= 8'h00`. `pipe_imp_retimed.sv` computes the exact retimed reset value `sum_q <= 8'h5A` so that `sum_q ^ 8'h5A == 8'h00` on the first post-reset transition [@leiserson1991retiming].
+2. **State recoding (`-latency 0`):** `fsm_bin.sv` encodes three control states in a 2-bit `enum`, whereas `fsm_onehot.sv` uses a 3-bit one-hot register with distinct transition equations.
+
+```{.systemverilog include="examples/ch20-equivalence-static/sec-retiming-fsm/pipe_spec.sv"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/sec-retiming-fsm/pipe_imp_naive.sv"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/sec-retiming-fsm/pipe_imp_retimed.sv"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/sec-retiming-fsm/fsm_bin.sv"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/sec-retiming-fsm/fsm_onehot.sv"}
+```
+
+```{.tcl include="examples/ch20-equivalence-static/sec-retiming-fsm/sec.tcl"}
+```
+
+```{.text include="examples/ch20-equivalence-static/sec-retiming-fsm/run.out"}
+```
+
+Look closely at the three results in `run.out`. First, `check_sec -latency 1` catches the naive reset bug on `pipe_imp_naive` at depth 2: at cycle 1, `pipe_spec` holds its reset output `8'h00`, while at cycle 2, `pipe_imp_naive` emits `8'h00 ^ 8'h5A = 8'h5A`. Second, once `sum_q` resets to `8'h5A`, `pipe_imp_retimed` proves `equivalent @ +1 cyc` for all input sequences of unbounded length. Third, `fsm_bin` and `fsm_onehot` prove equivalent on both `busy` and `valid` with zero manual state mapping. Note that SEC also powers equivalent-mutant filtering (`informal eq-filter` / `check_sec -mutants`), where two-tier LEC followed by SEC separates semantically equivalent mutants from live ones in mutation testing (@sec-ch25).
+
+::: {.callout-warning title="Pitfall"}
+Retiming a register backward or forward across inverting or masking logic changes the required reset value of the moved register. Resetting every newly inserted pipeline flop to `0` by habit is one of the most common timing-closure bugs; always run `check_sec -latency N` from reset (not only after a warm-up assumption) so the reset-boundary mismatch is caught immediately.
+:::
+
+## Formal connectivity verification {#sec-ch20-conn}
+
+At the SoC and subsystem level, hundreds of pin-to-pin ties, pinmux routes, interrupt fans, and pipelined glue paths are specified in tables rather than prose. Dynamic simulation tests only the modes and pin states that a directed or random sequence happens to toggle; a swapped bit on an unused mux branch or an off-by-one pipeline stage can survive until tapeout.
+
+Formal connectivity checking (`check_conn`) reads a declarative JasperGold-style CSV file (the same style used by OpenTitan's formal connectivity flow) naming source and destination signals (`CONNECTION`), qualifying mux conditions (`CONDITION`), and pipeline delays (`LATENCY`), compiles each row into a formal SVA property, and proves both the assertion and non-vacuity of its guard [@opentitan-formal-readme; @informal-tool-031].
+
+The listing below verifies a small interconnect fabric (`conn_fabric.sv`) with direct, muxed, 1-cycle pipelined, and deliberately bit-rotated (`{a[6:0], a[7]}`) paths.
+
+```{.systemverilog include="examples/ch20-equivalence-static/formal-connectivity/conn_fabric.sv"}
+```
+
+```{.text include="examples/ch20-equivalence-static/formal-connectivity/conn.csv"}
+```
+
+```{.tcl include="examples/ch20-equivalence-static/formal-connectivity/conn.tcl"}
+```
+
+```{.text include="examples/ch20-equivalence-static/formal-connectivity/run.out"}
+```
+
+All four valid paths (`c_direct`, `c_mux_a`, `c_mux_b`, `c_pipe`) prove cleanly, with `[non-vacuous]` witnesses on the three conditional and pipelined paths (`c_mux_a`, `c_mux_b`, `c_pipe`) confirming that each mux condition and latency window is reachable (the unconditional wire `c_direct` has no precondition guard), and `c_bug` fails immediately at depth 1 on the rotated bit.
+
+## Formal CSR and register-bank verification {#sec-ch20-csr}
+
+Control and Status Register (CSR) blocks are ideal targets for specification-driven formal apps. Every register field follows a small algebra of access policies: `RW` (read/write), `RO` (read-only), `RW1C` (write-1-to-clear), `RW1S` (write-1-to-set), `RW0C` (write-0-to-clear, commonly used for sticky write-enable locks), `WO` (write-only, reads zero), plus reset values, `regwen` lock gating, and non-aliasing across addresses [@opentitan-comportability]. Testing every field's reset, write policy, lock interaction, and cross-address non-aliasing in simulation requires sweeping $O(R^2)$ address pairs and carefully sequencing lock writes.
+
+`check_csr` reads an OpenTitan HJSON (or CSV or UVM `uvm_reg_block`) register specification directly and synthesizes the complete proof suite for every field: `reset`, `read`, `access`, `lock` (when a `regwen` register is named), and `no_alias` [@opentitan-comportability; @informal-tool-031].
+
+The next example defines a 32-bit CSR bank with three registers (`LOCK` as `RW0C`, `CTRL` as `RW` gated by `regwen: "LOCK"`, and `STATUS` as `RW1C`) in `regs.hjson`, and runs `check_csr` first against `csr_buggy.sv` (where `STATUS` accidentally performs a plain write `status_q <= wdata[7:0]`) and then against `csr_fixed.sv` (`status_q <= status_q & ~wdata[7:0]`).
+
+```{.text include="examples/ch20-equivalence-static/formal-csr/regs.hjson"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/formal-csr/csr_buggy.sv"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/formal-csr/csr_fixed.sv"}
+```
+
+```{.tcl include="examples/ch20-equivalence-static/formal-csr/csr.tcl"}
+```
+
+```{.text include="examples/ch20-equivalence-static/formal-csr/run.out"}
+```
+
+On `csr_buggy.sv`, `check_csr` isolates the exact broken behavior: twelve of thirteen properties prove, and `CSR::csr_status_flag_access` fails at depth 2 because writing a `0` bit cleared a set bit (or writing a `1` bit set a cleared bit) contrary to `RW1C`. On `csr_fixed.sv`, all 13 of 13 properties prove `[non-vacuous]` automatically from the HJSON specification, with zero hand-written SVA.
+
+::: {.callout-tip title="In Practice"}
+Keep one machine-readable register specification (HJSON or SystemRDL) as the single source of truth feeding RTL generation, C firmware headers, UVM RAL, and `check_csr`. When the RTL is hand-edited or optimized after generation, re-running `check_csr` catches access-policy regressions and address-decode aliases in seconds.
+:::
+
+## Worked example: unified static and formal sign-off of a CSR-controlled subsystem {#sec-ch20-example}
+
+In practice, none of these checks stands alone. A block sign-off gate chains them together so each catches the class of defects it sees best. Here `subsys_spec.sv` implements a compact byte-transform subsystem with three 32-bit CSRs (`LOCK` `RW0C`, `MASK` `RW` gated by `LOCK`, `BYPASS` `RW`), an intentionally unreset datapath flop `data_q` qualified by a reset `out_valid` flag, and a debug mux `dbg_mux`. An area optimization in `subsys_opt.sv` eliminates the datapath bypass multiplexer by computing `eff_mask = mask_q & {8{~bypass_q}}` and feeding `in_data ^ eff_mask` into `data_q`.
+
+The sign-off script (`signoff.tcl` wrapped by `run_signoff.sh`) executes six checks in sequence:
+0. `svlang lint` across both `subsys_spec.sv` and `subsys_opt.sv`.
+1. `check_fv_setup` to audit clocks, resets, undriven nets, and reset-less flop counts.
+2. `check_xprop -to out_data -cond out_valid` to prove the unreset datapath flop cannot leak `X` when `out_valid` is asserted.
+3. `check_csr` against `subsys_regs.hjson` to prove all 13 register properties (`reset`, `read`, `access`, `lock`, `no_alias`).
+4. `check_conn` against `subsys_conn.csv` to prove both arms of `dbg_mux`.
+5. `check_sec` comparing `subsys_spec` against `subsys_opt` across all four outputs (`rdata`, `out_valid`, `out_data`, `dbg_mux`).
+
+```{.systemverilog include="examples/ch20-equivalence-static/worked-signoff/subsys_spec.sv"}
+```
+
+```{.systemverilog include="examples/ch20-equivalence-static/worked-signoff/subsys_opt.sv"}
+```
+
+```{.text include="examples/ch20-equivalence-static/worked-signoff/subsys_regs.hjson"}
+```
+
+```{.text include="examples/ch20-equivalence-static/worked-signoff/subsys_conn.csv"}
+```
+
+```{.tcl include="examples/ch20-equivalence-static/worked-signoff/signoff.tcl"}
+```
+
+```{.text include="examples/ch20-equivalence-static/worked-signoff/run.out"}
+```
+
+Steps 1 through 4 verify `subsys_spec.sv`, and step 5 (`check_sec`) transfers those proven guarantees to the optimized implementation `subsys_opt.sv`. Notice one subtle detail on `sec_out_out_data`: because `out_data` exposes the unreset register `data_q` directly even while `out_valid` is low, unqualified `check_sec` succeeds on cycle 1 only because both modules preserve the identical unreset state name `data_q` (pairing their initial values); if an optimization renames or adds a reset to `data_q`, you must either gate `out_data` with `out_valid` or qualify the SEC comparison on `out_valid`.
+
+::: {.callout-note title="Worked Example"}
+Without writing a single line of UVM testbench code or hand-crafted SVA, the six-stage sign-off pipeline verifies zero static lint findings, confirms the single reset-less flop is mathematically X-clean whenever `out_valid` holds (`1/1`), proves all 13 CSR properties (`13/13`), proves both debug-mux connectivity routes (`2/2`), and proves the masked-XOR optimization in `subsys_opt.sv` is sequentially equivalent to `subsys_spec.sv` on every output bit (`4/4`).
+:::
+
+## Future directions {#sec-ch20-future}
+
+::: {.callout-important title="Future Directions"}
+Equivalence and static verification are expanding well beyond single-clock RTL-to-RTL checks. Translation-validated RTL-to-SystemC compilers such as `svcc` prove C++17 semantic equivalence between SystemVerilog RTL and compiled SystemC models directly during compilation [@kubavat2026svcc]. Power-aware formal verification (`load_upf`, `check_lp`, and low-power SEC) lifts static PG-pin checks, 2-copy power-down corruption reachability, and sequential equivalence across IEEE 1801 UPF power domains for both SystemVerilog and SystemC designs [@kubavat2026systemclp; @kubavat2026informal; @svpp-tool]. On the static front, multi-domain compiler SDKs such as `svlang-sdk` unify parsing, elaboration, lint, CDC, and formal lowering over one shared IEEE 1800-2023 representation, eliminating the classic discrepancy where a linter, a simulator, and a formal prover each parse a slightly different dialect of SystemVerilog [@kubavat2026svlangsdk; @kubavat2026svlangase].
+:::
+
+## Summary {#sec-ch20-summary}
+
+- Static semantic linting (`svlang lint`) catches 2-state RTL ports, `casex`, `== X`, unsynchronized CDC crossings, partial resets, and FSM deadlocks on elaborated SystemVerilog ASTs in milliseconds, before simulation or formal runs begin.
+- `check_fv_setup` audits elaborated clocks, resets, undriven nets, and reset-less flop counts so setup mistakes never silently invalidate a formal run.
+- Exact 2-copy self-composition (`check_xprop`) proves whether unknown power-on values can reach a target, avoiding both RTL simulation's X-optimism (IEEE Std 1800-2023 §12.4) and 3-valued gate-level X-pessimism on reconvergent muxes.
+- Combinational equivalence (`check_sec -lec`) proves Boolean equivalence across logic restructuring, while `-x_mode` (`free` vs. `gold_zero`) makes don't-care semantics explicit.
+- Sequential equivalence (`check_sec` with `-latency N`) proves trace equivalence across pipelining, retiming, and FSM state recoding without requiring register correspondence, catching reset-value retiming bugs that post-warmup simulation misses.
+- Specification-driven apps (`check_conn` from CSV and `check_csr` from HJSON) replace brittle boilerplate tests with exhaustive, non-vacuous proofs for SoC wiring and register access policies.
+
+## Exercises {#sec-ch20-exercises}
+
+::: {.callout-note title="Exercise"}
+1. In `examples/ch20-equivalence-static/svlang-lint-audit/good_block.sv`, move `unreset_r <= d_in;` back into the asynchronous-reset `always_ff` block without resetting it, re-run `svlang lint good_block.sv`, and explain why synthesis tools treat a partially reset `always_ff` block differently from a separate clock-only block.
+2. In `examples/ch20-equivalence-static/xprop-2copy/xprop_dut.sv`, break `valid_q` by omitting its reset (`valid_q <= 1'b0;`) and re-run `xprop.tcl`. Observe what `check_xprop -to data_q -cond valid_q` reports and explain why default `-cond` checking catches an unreset qualifier.
+3. In `examples/ch20-equivalence-static/lec-cla/adder_cla.sv`, drop the `p[2] & p[1] & g[0]` term from `c[3]` and re-run `lec.tcl`. Confirm `check_sec -lec` produces a counterexample and inspect which `(a, b)` input pair triggers the carry bug.
+4. Modify `examples/ch20-equivalence-static/sec-retiming-fsm/pipe_spec.sv` to compute `y <= ~((a + b) ^ 8'h5A)` with reset `y <= 8'h00`. Derive the exact retimed reset value for `sum_q` in `pipe_imp_retimed.sv` by hand and verify it with `check_sec -latency 1`.
+5. In `examples/ch20-equivalence-static/formal-csr/csr_fixed.sv`, remove the `if (lock_q)` guard on `ctrl_q` (address `8'h04`) and re-run `csr.tcl`. Identify which exact `CSR::*` property fails and why the remaining twelve still pass.
+6. In `examples/ch20-equivalence-static/worked-signoff/subsys_opt.sv`, change `eff_mask = mask_q & {8{~bypass_q}}` to `eff_mask = mask_q & {8{bypass_q}}` and run `run_signoff.sh`. Explain why steps 1 through 4 (which run on `subsys_spec.sv`, and whose CSR and `dbg_mux` paths are untouched by `eff_mask` even in `subsys_opt.sv`) still pass while `check_sec` catches the datapath inversion on `sec_out_out_data`.
+:::
+
+## Further reading {#sec-ch20-reading}
+
+- IEEE, *IEEE Std 1800-2023, IEEE Standard for SystemVerilog: Unified Hardware Design, Specification, and Verification Language*, Subclauses 6.11, 11.4.5, 11.4.6, 12.4, and 12.5.1, 2024 [@ieee1800-2023].
+- Andreas Kuehlmann and Florian Krohm, *Equivalence Checking Using Cuts and Heaps*, DAC '97, 1997 [@kuehlmann1997cuts].
+- Carl Pixley, *A Theory and Implementation of Sequential Hardware Equivalence*, IEEE TCAD 11(12), 1992 [@pixley1992sec].
+- Charles E. Leiserson and James B. Saxe, *Retiming Synchronous Circuitry*, Algorithmica 6(1), 1991 [@leiserson1991retiming].
+- Mike Turpin, *The Dangers of Living with an X (bugs hidden in your Verilog)*, ARM Ltd., 2003 [@turpin2003x].
+- Clifford E. Cummings, *Clock Domain Crossing (CDC) Design and Verification Techniques Using SystemVerilog*, SNUG Boston, 2008 [@cummings2008cdc], and Guillaume Plassan, *Conclusive formal verification of clock domain crossing properties*, PhD thesis, 2018 [@plassan2018cdc].
+- lowRISC contributors (OpenTitan project), *Comportability Definition and Specification* and *Formal Verification README*, 2026 [@opentitan-comportability; @opentitan-formal-readme].
+- Mayur Kubavat, *InFormal: An Open-Source Formal Verifier for SystemVerilog*, arXiv:2612.05161, 2026 [@kubavat2026informal; @informal-tool-031].
+- Mayur Kubavat, *`svlang-sdk`* (arXiv:2612.03431), *`svlang` and `svlang-lint`* (Research Square preprint), *`svlang`* (v0.10.4), and *Building `svlang`*, DV Handbook, 2026 [@kubavat2026svlangsdk; @kubavat2026svlangase; @svlang-tool; @dvhandbook-svlang].
+- Mayur Kubavat, *`svcc`* (arXiv:2611.31674) and *Power-Aware Simulation and Formal Equivalence for Unmodified SystemC and SystemVerilog RTL* (arXiv:2611.36723), 2026 [@kubavat2026svcc; @kubavat2026systemclp].

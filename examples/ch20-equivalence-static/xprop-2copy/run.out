@@ -1,0 +1,25 @@
+=== check_fv_setup ===
+FV setup report (elaborated=true, top=xprop_dut):
+  clocks (configured): clk
+  reset  (configured): !rst_n (resetless flops: 2)
+  undriven signals  : 0
+  black boxes  : none
+  cut points  : none
+  abstractions  : none
+  helper assumes  : none
+  findings (1):
+  [info] SETUP-RESETLESS-FLOPS: 2 of 3 flop(s) have no asynchronous reset
+(may have sync reset or start uninitialized; run `check_xprop` to audit)
+=== 1. unqualified data_q ===
+target  category  status  engine  detail
+----------------------------------------------------------------------
+xprop_dut.data_q  explicit  cex  engine  X-leakage at depth 1
+=== 2. qualified data_q (-cond valid_q) ===
+target  category  status  engine  detail
+----------------------------------------------------------------------
+xprop_dut.data_q  explicit  proven  engine  (X-clean)
+=== 3. reconvergent mux_safe ===
+target  category  status  engine  detail
+----------------------------------------------------------------------
+xprop_dut.mux_safe  explicit  proven  engine  (X-clean)
+verdict: check_xprop catches unguarded X and clears safe paths

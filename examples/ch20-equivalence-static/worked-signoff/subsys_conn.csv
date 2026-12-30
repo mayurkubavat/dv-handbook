@@ -1,0 +1,5 @@
+# Connectivity map for subsys_spec debug mux paths.
+CONNECTION, dbg_bypass_on,  subsys_spec, in_data, subsys_spec, dbg_mux
+CONDITION, , bypass_q, 1'b1, 1'b1
+CONNECTION, dbg_bypass_off, subsys_spec, mask_q,  subsys_spec, dbg_mux
+CONDITION, , bypass_q, 1'b0, 1'b0

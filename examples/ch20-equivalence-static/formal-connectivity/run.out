@@ -1,0 +1,7 @@
+property  type  status  engine  detail
+Connectivity::c_direct  assert  proven  engine
+Connectivity::c_mux_a  assert  proven  engine  [non-vacuous]
+Connectivity::c_mux_b  assert  proven  engine  [non-vacuous]
+Connectivity::c_pipe  assert  proven  engine  [non-vacuous]
+Connectivity::c_bug  assert  cex  engine  depth 1
+verdict: check_conn proved 4 valid paths and caught c_bug

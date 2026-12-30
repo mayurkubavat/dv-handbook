@@ -1,0 +1,28 @@
+// Register specification for subsys_spec / subsys_opt.
+{
+  name: "subsys"
+  regwidth: "32"
+  registers: [
+    {
+      name: "LOCK"
+      swaccess: "rw0c"
+      resval: "0x1"
+      fields: [
+        { bits: "0", name: "en", resval: "0x1" }
+      ]
+    }
+    {
+      name: "MASK"
+      regwen: "LOCK"
+      fields: [
+        { bits: "7:0", name: "val", swaccess: "rw", resval: "0x5a" }
+      ]
+    }
+    {
+      name: "BYPASS"
+      fields: [
+        { bits: "0", name: "en", swaccess: "rw", resval: "0x0" }
+      ]
+    }
+  ]
+}
